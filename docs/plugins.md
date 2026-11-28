@@ -67,15 +67,16 @@ All of these are optional.
 ```ini
 ; Emu-SC_Multi.ini ('#' also starts a comment)
 model = sc55      ; start model: mt32_1, mt32_2, cm32l, sc55, sc88, sc88xx
-voices = 128      ; maximum polyphony (clamped to what the model allows)
+units = 2         ; maximum number of active units (clamped to what the model allows)
 gain = -2.5       ; GAIN in dB (-12 ... +12, decimal point)
 map = 2           ; tone map number as in the state (SC-88: 0..1, SC-88 Pro: 0..2, SC-8850 / SC-8820: 0..3)
 
 [sc55]            ; a section is one model (same keys as above, except model) and wins over the lines above
-voices = 48
+units = 2
 ```
 
 - **Order:** a state saved by the host wins over the INI, which wins over the defaults. A model that has no saved settings (a new instance, or a state without a line for that model) takes the INI values when it is started, also after a switch with the Model list. The start model of the INI is used only when no state chooses one; without ROMs for it the highest model starts.
+- **`units`** is the number of units that may be awake at most. One unit holds 24 voices (SC-55 v1.21), 28 (SC-55mkII), 32 (MT-32 / CM-32L), 64 (SC-88, SC-88 Pro, SC-8820) or 128 (SC-8850), so the same number means different polyphony per model. Without `units` a model starts with all its units. There is deliberately no `voices` key.
 - Keys and model names are case-insensitive. Invalid values, unknown keys and sections are ignored (and logged); `map` is ignored by models without a tone map. There is deliberately no environment variable for the model; `NUKED_SC55_POLY_VOICES` (see above) still sets the polyphony target at load time.
 
 Build-time options (CMake cache variable or compiler define):
