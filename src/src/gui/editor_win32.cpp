@@ -150,6 +150,9 @@ struct Editor {
     bool drag_sel      = false;  // knob turned as the device's SELECT (right-drag)
     HFONT f_lcd        = nullptr;
 #endif
+#ifdef NUKED_SC55_MULTI
+    int bg_model    = -1;    // multi plug-in: model entry and device the panel state belongs to (ModelKey)
+#endif
     bool menu_open  = false;
     float peak      = 0;     // polyphony peak hold
     int peak_hold   = 0;     // frames
@@ -223,6 +226,40 @@ bool GatherLcd(NukedSc55& p, lcdview::View& view)
 #include "editor_mt32.inc"
 #endif
 
+#ifdef NUKED_SC55_MULTI
+// Multi plug-in (issue #142): the panel follows the running model. A switch drops the panel state of the previous
+// model (background, LCD renderers, held switches, displays); the next frame builds the new panel.
+int ModelKey(const NukedSc55& p) { return p.ActiveEntry() * 16 + static_cast<int>(p.D()); }
+
+void ResetForModel(Editor& e)
+{
+    if (e.bg_dc) {
+        SelectObject(e.bg_dc, e.bg_old);
+        DeleteObject(e.bg_bmp);
+        DeleteDC(e.bg_dc);
+        e.bg_dc = nullptr, e.bg_bmp = nullptr, e.bg_old = nullptr;
+    }
+    lcdview::FreeCache(e.lcd_cache);
+    e.lcd_cache = nullptr;
+    FreeLcd85(e.lcd85);
+    e.lcd85 = nullptr;
+    const HWND hwnd = e.hwnd;
+    NukedSc55* plugin = e.plugin;
+    char name[sizeof(e.name)];
+    std::memcpy(name, e.name, sizeof(name));
+    HFONT fonts[] = {e.f_title, e.f_sub, e.f_small, e.f_label, e.f_value, e.f_big, e.f_btn, e.f_tiny,
+                     e.f_pro, e.f_d70v, e.f_d70o, e.f_d70u, e.f_d70s, e.f_lcd};
+    const bool menu_open = e.menu_open;
+    e = Editor{}; // everything else starts as for a new editor
+    e.hwnd = hwnd, e.plugin = plugin, e.menu_open = menu_open;
+    std::memcpy(e.name, name, sizeof(name));
+    e.f_title = fonts[0], e.f_sub = fonts[1], e.f_small = fonts[2], e.f_label = fonts[3], e.f_value = fonts[4];
+    e.f_big = fonts[5], e.f_btn = fonts[6], e.f_tiny = fonts[7], e.f_pro = fonts[8], e.f_d70v = fonts[9];
+    e.f_d70o = fonts[10], e.f_d70u = fonts[11], e.f_d70s = fonts[12], e.f_lcd = fonts[13];
+    e.bg_model = ModelKey(*plugin);
+}
+#endif
+
 void Draw(Editor& e, HDC dc)
 {
     // The sprite sheets and lamp images are built once and shared by all editors of the plugin
@@ -230,6 +267,9 @@ void Draw(Editor& e, HDC dc)
     // different threads therefore paint one editor after the other (issue #63).
     static std::mutex shared_gdi;
     std::lock_guard lock(shared_gdi);
+#ifdef NUKED_SC55_MULTI
+    if (e.bg_model != ModelKey(*e.plugin)) ResetForModel(e); // model switched: the new model's panel
+#endif
 #ifdef NUKED_SC55_ENGINE_88PRO
     const NukedSc55& p = *e.plugin;
     if (p.Is8850()) return Draw8850(e, dc);
@@ -308,6 +348,47 @@ constexpr int kCmdPolyBase = 1000;
 
 void HandleSetupCommand(Editor& e, int cmd);
 
+#ifdef NUKED_SC55_MULTI
+// Multi plug-in (issue #142): the "Model" list, at the top of SETUP and on a click on the logo. Menu ID = kCmdModelBase
+// + entry; only entries with ROMs are listed, the mark is the chosen one (the switch follows at the next block).
+constexpr int kCmdModelBase = 500;
+constexpr RECT kMultiLogo   = {36, 236, 240, 270}; // the logo of the SC-55, SC-88 (Pro), SC-8820 and SC-8850 panels
+
+void AppendModelList(const NukedSc55& p, HMENU m)
+{
+    AppendMenuW(m, MF_STRING | MF_GRAYED, 0, T(L"Model", L"Modell"));
+    const int cur = p.RequestedEntry();
+    for (int i = 0; i < NukedSc55::kNumEntries; ++i) {
+        if (!p.EntryAvailable(i)) continue;
+        wchar_t s[64];
+        const char* ver = p.EntryVersion(i);
+        if (ver[0]) std::swprintf(s, 64, L"   %hs\tv%hs", p.EntryName(i), ver);
+        else std::swprintf(s, 64, L"   %hs", p.EntryName(i));
+        AppendMenuW(m, MF_STRING | (i == cur ? MF_CHECKED : 0), kCmdModelBase + i, s);
+    }
+}
+
+RECT LogoRect(const NukedSc55& p) { return p.IsLa() ? ELA_NAME : kMultiLogo; }
+
+void ShowModelMenu(Editor& e)
+{
+    HMENU m = CreatePopupMenu();
+    AppendModelList(*e.plugin, m);
+    RECT r;
+    GetWindowRect(e.hwnd, &r);
+#ifndef _WIN32
+    popupmenu::SetHandler(e.hwnd, [&e](int chosen) { HandleSetupCommand(e, chosen); });
+#endif
+    e.menu_open = true;
+    const RECT logo = LogoRect(*e.plugin);
+    const int cmd   = TrackPopupMenu(m, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_BOTTOMALIGN, r.left + logo.left,
+                                     r.top + logo.top - 2, 0, e.hwnd, nullptr);
+    e.menu_open = false;
+    DestroyMenu(m);
+    HandleSetupCommand(e, cmd);
+}
+#endif
+
 void ShowSetupMenu(Editor& e)
 {
     NukedSc55& p   = *e.plugin;
@@ -328,6 +409,10 @@ void ShowSetupMenu(Editor& e)
 #endif
 
     HMENU m = CreatePopupMenu();
+#ifdef NUKED_SC55_MULTI
+    AppendModelList(p, m);
+    AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+#endif
     AppendMenuW(m, MF_STRING | MF_GRAYED, 0, T(L"Max. polyphony", L"Max. Polyphonie"));
     for (int i = 0; i < 9; ++i) {
         const int v = std::min(opts[i], maxs);
@@ -393,7 +478,8 @@ void ShowSetupMenu(Editor& e)
         AppendMenuW(m, MF_STRING | (tm == 1 ? MF_CHECKED : 0), 201,
                     T(L"   SC-88 Map\t(default)", L"   SC-88 Map\t(Standard)"));
     }
-    if (p.IsLa()) { // device (issue #69): the units are booted again as the chosen one; the panel follows.
+    if (p.IsLa() && !NukedSc55::kMulti) { // device (issue #69): the units are booted again as the chosen one; the panel follows.
+        // (multi plug-in: the devices are entries of the "Model" list)
         // The version is the firmware the plugin was built with; devices without ROMs are greyed.
         const int dev = p.la_device.load();
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
@@ -442,7 +528,8 @@ void ShowSetupMenu(Editor& e)
     }
     AppendMenuW(m, MF_STRING, 1, T(L"All notes off", L"Alle Noten aus"));
 #ifdef NUKED_SC55_ENGINE_88PRO
-    if (p.Is8820()) { // interface style (issue #67): the device's panel or the Pro panel, stored in the state
+    if (p.Is8820() && !NukedSc55::kMulti) { // interface style (issue #67): the device's panel or the Pro panel, stored in the state
+        // (multi plug-in: the SC-8820 panel only)
         const int st = p.ui_style.load();
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(m, MF_STRING | MF_GRAYED, 0, T(L"Interface Style", L"Oberfl\u00e4chen-Stil"));
@@ -489,6 +576,13 @@ void HandleSetupCommand(Editor& e, int cmd)
     if (cmd >= kCmdPolyBase) {
         p.SetMaxVoices(cmd - kCmdPolyBase); // stored in the plugin state by the host
         p.NotifyStateChanged();
+#ifdef NUKED_SC55_MULTI
+    } else if (cmd >= kCmdModelBase && cmd < kCmdModelBase + NukedSc55::kNumEntries) { // model, stored in the state
+        if (cmd - kCmdModelBase != p.RequestedEntry()) {
+            p.RequestEntry(cmd - kCmdModelBase); // switched at the next block
+            p.NotifyStateChanged();
+        }
+#endif
     } else if (cmd >= 300 && cmd <= 427) {
 #ifdef NUKED_SC55_ENGINE_88PRO
         p.preview_note = cmd - 300; // stored in the plugin state
@@ -531,6 +625,18 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 {
     auto* e = reinterpret_cast<Editor*>(GetWindowLongPtrA(hwnd, GWLP_USERDATA));
     if (e) { // the panel of the plugin's model
+#ifdef NUKED_SC55_MULTI
+        // multi plug-in: a left click on the logo opens the "Model" list (on the SC-8820 instead of the SC-D70 switch,
+        // on the MT-32 instead of the device switch)
+        if (msg == WM_LBUTTONDOWN && !e->menu_open) {
+            const RECT logo = LogoRect(*e->plugin);
+            const int x = (short)LOWORD(lp), y = (short)HIWORD(lp);
+            if (x >= logo.left && x < logo.right && y >= logo.top && y < logo.bottom) {
+                ShowModelMenu(*e);
+                return 0;
+            }
+        }
+#endif
 #ifdef NUKED_SC55_ENGINE_88PRO
         const NukedSc55& p = *e->plugin;
         if (p.Is8850() && Mouse8850(*e, hwnd, msg, wp, lp)) return 0;

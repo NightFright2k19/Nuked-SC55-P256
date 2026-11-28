@@ -12,6 +12,11 @@ extern "C" const unsigned char nk_panel55_b[] asm("nk_panel55_b");
 extern "C" const unsigned char nk_panel55_e[] asm("nk_panel55_e");
 extern "C" const unsigned char nk_sprites55_b[] asm("nk_sprites55_b");
 extern "C" const unsigned char nk_sprites55_e[] asm("nk_sprites55_e");
+#ifdef NUKED_SC55_MULTI
+// multi plug-in: the SC-55mkII art as a blob of its own (used when only the mkII ROM set is there)
+extern "C" const unsigned char nk_panel55m2_b[] asm("nk_panel55m2_b");
+extern "C" const unsigned char nk_panel55m2_e[] asm("nk_panel55m2_e");
+#endif
 
 void ShowSetupMenu(Editor& e); // editor_win32.cpp
 
@@ -133,8 +138,12 @@ void BuildBackground55(Editor& e)
     e.bg_old   = SelectObject(e.bg_dc, e.bg_bmp);
     ReleaseDC(nullptr, screen);
     const size_t need = static_cast<size_t>(Width) * Height * 4;
-    const size_t have = static_cast<size_t>(nk_panel55_e - nk_panel55_b);
-    std::memcpy(bits, nk_panel55_b, std::min(need, have));
+    const unsigned char* art = nk_panel55_b;
+    size_t have              = static_cast<size_t>(nk_panel55_e - nk_panel55_b);
+#ifdef NUKED_SC55_MULTI
+    if (e.plugin->IsMk2()) art = nk_panel55m2_b, have = static_cast<size_t>(nk_panel55m2_e - nk_panel55m2_b);
+#endif
+    std::memcpy(bits, art, std::min(need, have));
     lcdview::DrawGlass(e.bg_dc, P88_LCD); // LCD glass with its printed labels
 }
 

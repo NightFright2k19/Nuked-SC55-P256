@@ -246,10 +246,30 @@ bool NukedSc55::Init(const clap_plugin* _plugin_instance)
 	log("Init");
 
 	plugin_instance = _plugin_instance;
+#ifdef NUKED_SC55_MULTI
+	// Multi plug-in: which models have ROMs; start with the highest one (a state or the INI may choose another)
+	ScanEntries();
+	int start = -1;
+	for (int e = kNumEntries - 1; e >= 0 && start < 0; --e)
+		if (entry_have[e]) start = e;
+	if (start < 0) {
+		log("Multi: no ROM set found");
+		return false;
+	}
+	SetEntry(start);
+	entry_request = start;
+#endif
+	return InitModel();
+}
 
+bool NukedSc55::InitModel()
+{
 	// Polyphony target: compile-time default, overridable at runtime via
 	// the NUKED_SC55_POLY_VOICES environment variable (24..1536).
 	target_voices = NUKED_SC55_POLY_TARGET_VOICES;
+#ifdef NUKED_SC55_MULTI
+	if (IsLa()) target_voices = 64; // as the MT-32 plug-in (its units all run, see below)
+#endif
 	if (const auto env = get_env_var("NUKED_SC55_POLY_VOICES"); !env.empty()) {
 		target_voices = std::atoi(env.c_str());
 	}
@@ -328,13 +348,7 @@ bool NukedSc55::Init(const clap_plugin* _plugin_instance)
 			// data, wave; SC-88: control and the four wave chips as dumped); no file access.
 			const uint8_t* rp[5] = {};
 			size_t rn[5]         = {};
-			for (int k = 0; k < g_embedded_rom_count; ++k) {
-				const auto& r = g_embedded_roms[k];
-				if (r.location < 5) {
-					rp[r.location] = r.begin;
-					rn[r.location] = static_cast<size_t>(r.end - r.begin);
-				}
-			}
+			EmbeddedImages(rp, rn);
 			const emu88_return_code rc =
 			        Is8850()   ? emu88_set_sc8850_rom_images(rp[0], rn[0], rp[1], rn[1], rp[2], rn[2], rp[3], rn[3])
 			        : Is8820() ? emu88_set_sc8820_rom_images(rp[0], rn[0], rp[1], rn[1], rp[2], rn[2], rp[3], rn[3])
@@ -347,6 +361,7 @@ bool NukedSc55::Init(const clap_plugin* _plugin_instance)
 			}
 		}
 #else
+#ifndef NUKED_SC55_MULTI // (multi plug-in: all ROM folders were added in ScanEntries())
 		if (!Is55E()) { // (SC-55 on 88emu: the ROM paths were added in E55SetRoms())
 			for (const auto& base : GetRomBasePaths()) {
 				emu88_add_rom_path((base / "SC-88Pro").string().c_str());
@@ -357,6 +372,7 @@ bool NukedSc55::Init(const clap_plugin* _plugin_instance)
 				emu88_add_rom_path(base.string().c_str());
 			}
 		}
+#endif
 		if (IsLa()) {
 			for (int d = 0; d < kLaDevices; ++d) {
 				la_have[d] = emu88_is_device_available(kLaDeviceIds[d]) != 0;
@@ -567,14 +583,8 @@ void NukedSc55::KeepPowerOnState(const EMU_Options& opts)
 	power_on->CopyStateFrom(*instances[0].emu);
 }
 
-void NukedSc55::Shutdown()
+void NukedSc55::StopUnits()
 {
-#if defined(_WIN32) || defined(NUKED_SC55_X11_EDITOR) || defined(NUKED_SC55_COCOA_EDITOR)
-	if (editor) {
-		editor::Destroy(editor);
-		editor = nullptr;
-	}
-#endif
 	std::lock_guard units_lock(units_mx);
 	lcd_ready = false;
 	StopWarmer();
@@ -590,6 +600,17 @@ void NukedSc55::Shutdown()
 		}
 	}
 #endif
+}
+
+void NukedSc55::Shutdown()
+{
+#if defined(_WIN32) || defined(NUKED_SC55_X11_EDITOR) || defined(NUKED_SC55_COCOA_EDITOR)
+	if (editor) {
+		editor::Destroy(editor);
+		editor = nullptr;
+	}
+#endif
+	StopUnits();
 	log("Shutdown");
 
 	if (resampler) {
@@ -620,6 +641,14 @@ bool NukedSc55::Activate(const double requested_sample_rate,
 	    min_frame_count,
 	    max_frame_count);
 
+#ifdef NUKED_SC55_MULTI
+	// A model chosen while the plug-in was inactive (a state loaded before activation): switch first, the new model's
+	// units then boot below (once)
+	if (entry_request.load() != entry_active.load()) {
+		last_sample_rate = 0.0;
+		SwitchEntry();
+	}
+#endif
 	if (!emu_ok) {
 		return false;
 	}
@@ -642,9 +671,9 @@ bool NukedSc55::Activate(const double requested_sample_rate,
 	// background, in parallel. Waking or warming a unit waits until it has booted.
 	JoinBootThreads();
 	for (auto& inst : instances) inst.booted->store(false, std::memory_order_relaxed);
+	last_sample_rate = requested_sample_rate; // a device or model switch activates again
+	last_max_frames  = max_frame_count;
 	if (IsLa()) { // the device chosen in the SETUP menu; without its ROM set the first one that is there
-		last_sample_rate = requested_sample_rate;
-		last_max_frames  = max_frame_count;
 		int la = std::clamp(la_device.load(), 0, kLaDevices - 1);
 		for (const int d : {la, 2, 1, 0})
 			if (la_have[d]) { la = d; break; }
@@ -885,6 +914,12 @@ clap_process_status NukedSc55::Process(const clap_process_t* process)
 	assert(process->audio_outputs_count == 1);
 	assert(process->audio_inputs_count == 0);
 
+#ifdef NUKED_SC55_MULTI
+	if (entry_request.load() != entry_active.load()) { // "Model" list, state or INI
+		SwitchEntry();
+		if (!emu_ok || instances.empty()) return CLAP_PROCESS_ERROR;
+	}
+#endif
 #ifdef NUKED_SC55_ENGINE_88PRO
 	if (IsLa() && la_device.load() != la_active.load()) LaSwitchDevice(); // SETUP menu "Device"
 #endif
@@ -1147,7 +1182,7 @@ bool NukedSc55::LoadState([[maybe_unused]] const clap_istream_t* stream)
 		return false;
 	}
 
-	char buf[256] = {};
+	char buf[kStateSize + 128] = {};
 	size_t got = 0;
 	while (got < sizeof(buf) - 1) {
 		const int64_t r = stream->read(stream, buf + got, sizeof(buf) - 1 - got);
@@ -1175,12 +1210,85 @@ bool NukedSc55::SaveState([[maybe_unused]] const clap_ostream_t* stream)
 }
 
 // Settings only (CLAP state and VST2 chunk): "NSC55P1 max_voices=<n> ..."
+// State of the plug-in. Single-model builds: one line "NSC55P1 ..." (ModelStateString). Multi plug-in: "NSC55P2 model=<key>",
+// then one line "<key> NSC55P1 ..." per model that has settings (the running one and those that ran before).
 int NukedSc55::StateString(char* buf, const size_t size) const
+{
+#ifdef NUKED_SC55_MULTI
+	std::lock_guard lock(entry_mx);
+	const int active = entry_active.load();
+	std::string out  = std::string("NSC55P2 model=") + EntryKey(entry_request.load());
+	for (int e = 0; e < kNumEntries; ++e) {
+		char line[256];
+		if (e == active) {
+			if (ModelStateString(line, sizeof(line)) <= 0) continue;
+		} else if (entry_state[e].empty()) {
+			continue;
+		} else {
+			std::snprintf(line, sizeof(line), "%s", entry_state[e].c_str());
+		}
+		out += '\n';
+		out += EntryKey(e);
+		out += ' ';
+		out += line;
+	}
+	if (size == 0) return 0;
+	const size_t n = std::min(out.size(), size - 1);
+	std::memcpy(buf, out.data(), n);
+	buf[n] = 0;
+	return static_cast<int>(n);
+#else
+	return ModelStateString(buf, size);
+#endif
+}
+
+bool NukedSc55::ParseState(const char* buf)
+{
+#ifdef NUKED_SC55_MULTI
+	if (std::strncmp(buf, "NSC55P2 model=", 14) != 0) return false; // (states of the single-model plug-ins: other IDs)
+	int want = -1;
+	for (int e = 0; e < kNumEntries; ++e) {
+		const size_t k = std::strlen(EntryKey(e));
+		if (std::strncmp(buf + 14, EntryKey(e), k) == 0 && (buf[14 + k] == '\n' || buf[14 + k] == 0)) want = e;
+	}
+	std::array<std::string, kNumEntries> saved;
+	for (const char* line = std::strchr(buf, '\n'); line; line = std::strchr(line + 1, '\n')) {
+		const char* end = std::strchr(line + 1, '\n');
+		const std::string l(line + 1, end ? end : line + 1 + std::strlen(line + 1));
+		for (int e = 0; e < kNumEntries; ++e) {
+			const std::string key = std::string(EntryKey(e)) + ' ';
+			if (l.compare(0, key.size(), key) == 0) saved[e] = l.substr(key.size());
+		}
+	}
+	if (!EntryAvailable(want)) want = entry_request.load(); // its ROMs are gone: stay on the model chosen at Init
+	std::lock_guard lock(entry_mx);
+	const int active = entry_active.load();
+	for (int e = 0; e < kNumEntries; ++e)
+		if (e != active) entry_state[e] = saved[e];
+	if (want == active) {
+		if (!saved[active].empty()) ModelParseState(saved[active].c_str());
+	} else {
+		// the running model gets the loaded settings too (a model that was not saved: its defaults next time);
+		// the switch keeps them instead of saving the running ones
+		entry_state[active] = saved[active];
+		entry_keep_saved    = true;
+		entry_request       = want; // switched at the next block (or by Activate)
+	}
+	return true;
+#else
+	return ModelParseState(buf);
+#endif
+}
+
+int NukedSc55::ModelStateString(char* buf, const size_t size) const
 {
 	const int gain = static_cast<int>(std::lround(gain_db.load() * 10.0f));
 	int n = 0;
 #if defined(NUKED_SC55_ENGINE_88PRO)
-	if (Is8820()) {
+	if (Is8820() && kMulti) {
+		// Multi plug-in: the SC-8820 panel only, no interface style (issue #142)
+		n = std::snprintf(buf, size, "NSC55P1 max_voices=%d map=%d gain=%d", max_voices.load(), tone_map.load(), gain);
+	} else if (Is8820()) {
 		// INST MAP (all parts) is the one panel setting; synchronised on all units, kept here
 		n = std::snprintf(buf, size, "NSC55P1 max_voices=%d map=%d gain=%d style=%d", max_voices.load(),
 		                  tone_map.load(), gain, ui_style.load());
@@ -1188,6 +1296,8 @@ int NukedSc55::StateString(char* buf, const size_t size) const
 		// SC-8850: INST MAP (all parts) is the one panel setting; synchronised on all units, kept here.
 		// SC-88: the tone map for all parts (SETUP menu) is kept here; the panel's own settings live in the firmware
 		n = std::snprintf(buf, size, "NSC55P1 max_voices=%d map=%d gain=%d", max_voices.load(), tone_map.load(), gain);
+	} else if (IsLa() && kMulti) { // (multi plug-in: the device is the model entry)
+		n = std::snprintf(buf, size, "NSC55P1 max_voices=%d gain=%d", max_voices.load(), gain);
 	} else if (IsLa()) {
 		n = std::snprintf(buf, size, "NSC55P1 max_voices=%d gain=%d dev=%d", max_voices.load(), gain, la_device.load());
 	} else if (Is55E()) {
@@ -1204,7 +1314,7 @@ int NukedSc55::StateString(char* buf, const size_t size) const
 	return std::clamp(n, 0, static_cast<int>(size > 0 ? size - 1 : 0));
 }
 
-bool NukedSc55::ParseState(const char* buf)
+bool NukedSc55::ModelParseState(const char* buf)
 {
 	int v = 0;
 	if (std::sscanf(buf, "NSC55P1 max_voices=%d", &v) != 1) return false;
@@ -1220,10 +1330,11 @@ bool NukedSc55::ParseState(const char* buf)
 		gain_db = GainFromLegacyVolume(std::atoi(v + 4));
 	}
 	if (const char* m = std::strstr(buf, "pnote="); m) preview_note = std::clamp(std::atoi(m + 6), 0, 127);
-	if (const char* m = std::strstr(buf, "style="); Is8820() && m)
+	if (const char* m = std::strstr(buf, "style="); Is8820() && !kMulti && m)
 		ui_style = std::clamp(std::atoi(m + 6), 1, kNumStyles8820 - 1); // 0 (Basic, issue #87) -> SC-8820
-	// device: switched (units booted again) at the next block; without its ROMs the default applies
-	if (const char* m = std::strstr(buf, "dev="); IsLa() && m && m[4] >= '0' && m[4] < '0' + kLaDevices && la_have[m[4] - '0'])
+	// device: switched (units booted again) at the next block; without its ROMs the default applies.
+	// Multi plug-in: the device is the model entry (mt32_1 / mt32_2 / cm32l), not a setting
+	if (const char* m = std::strstr(buf, "dev="); IsLa() && !kMulti && m && m[4] >= '0' && m[4] < '0' + kLaDevices && la_have[m[4] - '0'])
 		la_device = m[4] - '0';
 #else
 	if (const char* m = std::strstr(buf, "gain="); m) // older states: no GAIN = 0 dB
@@ -1361,8 +1472,17 @@ void NukedSc55::ProcessEvent(const clap_event_header_t* event,
 				// Fold them onto the device's ports instead, so each port always maps to one.
 				if (midi_event->data[1] >= 1)
 					selected_port = static_cast<uint8_t>((midi_event->data[1] - 1) % NumPorts());
+#ifdef NUKED_SC55_MULTI
+				// multi plug-in: inputs the model does not have are dropped (issue #142), also when chosen by F5
+				if (midi_event->data[1] >= 1 && midi_event->data[1] > NumPorts()) selected_port = kNoPort;
+#endif
 				break; // not passed on to the device
 			}
+#ifdef NUKED_SC55_MULTI
+			// multi plug-in: always 4 CLAP note ports; those the model does not have are dropped (issue #142)
+			if (!injecting && (midi_event->port_index >= NumPorts() || (midi_event->port_index == 0 && selected_port == kNoPort)))
+				break;
+#endif
 			// further CLAP note ports = IN B (C, D); the first one: the port chosen by F5
 			// (panel actions name their port directly)
 			if (injecting) port = static_cast<uint8_t>(midi_event->port_index % NumPorts());
@@ -1417,6 +1537,10 @@ void NukedSc55::ProcessEvent(const clap_event_header_t* event,
 			if (sysex_event->port_index >= 1 && sysex_event->port_index < NumPorts())
 				port = static_cast<uint8_t>(sysex_event->port_index);
 			else port = selected_port;
+#endif
+#ifdef NUKED_SC55_MULTI
+			if (!injecting && (sysex_event->port_index >= NumPorts() || port == kNoPort)) break; // see above
+			if (port == kNoPort) port = 0; // (panel actions after an F5 to a missing port: IN A)
 #endif
 #ifdef NUKED_SC55_ENGINE_88PRO
 			XgTranslate::Msg xg_sysex; // replacement for an XG message, must outlive msg
@@ -2414,13 +2538,7 @@ bool NukedSc55::E55SetRoms()
 #ifdef NUKED_SC55_EMBED_ROMS
 	const uint8_t* rp[5] = {};
 	size_t rn[5]         = {};
-	for (int k = 0; k < g_embedded_rom_count; ++k) {
-		const auto& r = g_embedded_roms[k];
-		if (r.location < 5) {
-			rp[r.location] = r.begin;
-			rn[r.location] = static_cast<size_t>(r.end - r.begin);
-		}
-	}
+	EmbeddedImages(rp, rn);
 	e55_mk2 = rn[1] == 0x80000;
 	if (emu88_set_sc55_rom_images(e55_mk2 ? EMU88_DEVICE_SC55MK2 : EMU88_DEVICE_SC55, rp[0], rn[0], rp[1], rn[1],
 	                              rp[2], rn[2], rp[3], rn[3], rp[4], rn[4]) != EMU88_RC_OK) {
@@ -2429,11 +2547,13 @@ bool NukedSc55::E55SetRoms()
 	}
 	return true;
 #else
+#ifndef NUKED_SC55_MULTI // (multi plug-in: all ROM folders were added in ScanEntries())
 	for (const auto& base : GetRomBasePaths()) {
 		emu88_add_rom_path((base / "SC-55-v1.21").string().c_str());
 		emu88_add_rom_path((base / "SC-55mk2-v1.01").string().c_str());
 		emu88_add_rom_path(base.string().c_str());
 	}
+#endif
 	if (emu88_is_device_available(EMU88_DEVICE_SC55)) e55_mk2 = false;
 	else if (emu88_is_device_available(EMU88_DEVICE_SC55MK2)) e55_mk2 = true;
 	else {
@@ -4132,6 +4252,206 @@ void NukedSc55::LaSwitchDevice()
 	log("MT-32: device %d -> %d", la_active.load(), la_device.load());
 	Activate(last_sample_rate, 1, last_max_frames);
 }
+
+#ifdef NUKED_SC55_EMBED_ROMS
+// Multi plug-in: every model family has one ROM set at a location of its own (p256_builder.multi_blob):
+// "NKMS1" header, the emu88 device id, the number of images, then (location, offset, size) per image.
+// The MT-32 / CM-32L sets stay at locations 0..2 (la_blob), as in the MT-32 plug-in.
+namespace {
+constexpr size_t kMultiLocSc55 = 0x10, kMultiLocSc88 = 0x11, kMultiLocSc88xx = 0x12;
+struct MultiSet {
+	int device = -1;
+	const uint8_t* rp[5] = {};
+	size_t rn[5]         = {};
+};
+[[maybe_unused]] bool FindMultiSet(const size_t location, MultiSet& out)
+{
+	for (int k = 0; k < g_embedded_rom_count; ++k) {
+		const auto& r = g_embedded_roms[k];
+		const size_t n = static_cast<size_t>(r.end - r.begin);
+		if (r.location != location || n < 16 || std::memcmp(r.begin, "NKMS1\0\0\0", 8) != 0) continue;
+		uint32_t dev = 0, count = 0;
+		std::memcpy(&dev, r.begin + 8, 4);
+		std::memcpy(&count, r.begin + 12, 4);
+		if (count > 5 || 16 + 16ull * count > n) return false;
+		out = {};
+		out.device = static_cast<int>(dev);
+		for (uint32_t i = 0; i < count; ++i) {
+			uint32_t e[4];
+			std::memcpy(e, r.begin + 16 + 16 * i, sizeof(e));
+			if (e[0] >= 5 || static_cast<uint64_t>(e[1]) + e[2] > n) return false;
+			out.rp[e[0]] = r.begin + e[1];
+			out.rn[e[0]] = e[2];
+		}
+		return true;
+	}
+	return false;
+}
+} // namespace
+
+void NukedSc55::EmbeddedImages(const uint8_t* rp[5], size_t rn[5]) const
+{
+#ifdef NUKED_SC55_MULTI
+	MultiSet set;
+	const size_t loc = Is55E() ? kMultiLocSc55 : (Is88Pro() || Is88()) ? kMultiLocSc88 : kMultiLocSc88xx;
+	if (FindMultiSet(loc, set))
+		for (int i = 0; i < 5; ++i) rp[i] = set.rp[i], rn[i] = set.rn[i];
+#else
+	for (int k = 0; k < g_embedded_rom_count; ++k) {
+		const auto& r = g_embedded_roms[k];
+		if (r.location < 5) {
+			rp[r.location] = r.begin;
+			rn[r.location] = static_cast<size_t>(r.end - r.begin);
+		}
+	}
+#endif
+}
+#endif
+
+#ifdef NUKED_SC55_MULTI
+const char* NukedSc55::EntryKey(const int entry)
+{
+	static const char* const keys[kNumEntries] = {"mt32_1", "mt32_2", "cm32l", "sc55", "sc88", "sc88xx"};
+	return entry >= 0 && entry < kNumEntries ? keys[entry] : "";
+}
+
+const char* NukedSc55::EntryName(const int entry) const
+{
+	switch (entry) {
+	case kMt32Old: return "MT-32 (1.x)";
+	case kMt32New: return "MT-32 (2.x)";
+	case kCm32l: return "CM-32L";
+	case kSc55: return entry_mk2 ? "SC-55mkII" : "SC-55";
+	case kSc88: return entry_model[kSc88] == Model::Sc88 ? "SC-88" : "SC-88 Pro";
+	case kSc88xx: return entry_model[kSc88xx] == Model::Sc8820 ? "SC-8820" : "SC-8850";
+	default: return "";
+	}
+}
+
+const char* NukedSc55::EntryVersion(const int entry) const
+{
+	if (entry >= kMt32Old && entry <= kCm32l) return la_version[entry];
+	if (entry == kSc55) return entry_mk2 ? "1.01" : "1.21";
+	return "";
+}
+
+void NukedSc55::RequestEntry(const int entry)
+{
+	if (EntryAvailable(entry)) entry_request = entry;
+}
+
+// Which entries have ROMs, and which device runs each: SC-88 Pro before SC-88, SC-8850 before SC-8820, SC-55 v1.21
+// before the mkII, as decided for issue #142 (the builder embeds only the preferred set of each family).
+void NukedSc55::ScanEntries()
+{
+	for (auto& h : entry_have) h = false;
+	entry_model[kMt32Old] = entry_model[kMt32New] = entry_model[kCm32l] = Model::Mt32;
+	entry_model[kSc55]   = Model::Sc55E;
+	entry_model[kSc88]   = Model::Sc88Pro;
+	entry_model[kSc88xx] = Model::Sc8850;
+#ifdef NUKED_SC55_EMBED_ROMS
+	for (int k = 0; k < g_embedded_rom_count; ++k) {
+		const auto& r = g_embedded_roms[k];
+		const size_t n = static_cast<size_t>(r.end - r.begin);
+		if (r.location < kLaDevices && n >= 40 && std::memcmp(r.begin, "NKLA1\0\0\0", 8) == 0) {
+			entry_have[r.location] = true;
+			std::memcpy(la_version[r.location], r.begin + 8, 15);
+		}
+	}
+	MultiSet set;
+	if (FindMultiSet(kMultiLocSc55, set)) {
+		entry_have[kSc55] = true;
+		entry_mk2         = set.rn[1] == 0x80000;
+	}
+	if (FindMultiSet(kMultiLocSc88, set)) {
+		entry_have[kSc88]  = true;
+		entry_model[kSc88] = set.device == EMU88_DEVICE_SC88 ? Model::Sc88 : Model::Sc88Pro;
+	}
+	if (FindMultiSet(kMultiLocSc88xx, set)) {
+		entry_have[kSc88xx]  = true;
+		entry_model[kSc88xx] = set.device == EMU88_DEVICE_SC8820 ? Model::Sc8820 : Model::Sc8850;
+	}
+#else
+	// ROM files (development builds): all folders once, then what 88emu found
+	for (const auto& base : GetRomBasePaths()) {
+		for (const char* sub : {"SC-88Pro", "SC-8850", "SC-88", "SC-8820", "MT-32", "SC-55-v1.21", "SC-55mk2-v1.01"})
+			emu88_add_rom_path((base / sub).string().c_str());
+		emu88_add_rom_path(base.string().c_str());
+	}
+	for (int d = 0; d < kLaDevices; ++d) {
+		entry_have[d] = emu88_is_device_available(kLaDeviceIds[d]) != 0;
+		la_version[d][0] = 0; // (the firmware version is known for embedded sets only)
+	}
+	entry_mk2         = !emu88_is_device_available(EMU88_DEVICE_SC55) && emu88_is_device_available(EMU88_DEVICE_SC55MK2);
+	entry_have[kSc55] = emu88_is_device_available(EMU88_DEVICE_SC55) || entry_mk2;
+	if (emu88_is_device_available(EMU88_DEVICE_SC88PRO)) entry_have[kSc88] = true;
+	else if (emu88_is_device_available(EMU88_DEVICE_SC88)) entry_have[kSc88] = true, entry_model[kSc88] = Model::Sc88;
+	if (emu88_is_device_available(EMU88_DEVICE_SC8850)) entry_have[kSc88xx] = true;
+	else if (emu88_is_device_available(EMU88_DEVICE_SC8820)) entry_have[kSc88xx] = true, entry_model[kSc88xx] = Model::Sc8820;
+#endif
+	for (int e = 0; e < kNumEntries; ++e) log("Multi: %s %s", EntryKey(e), entry_have[e] ? EntryName(e) : "-");
+}
+
+// Model, device and the settings a device starts with (the units are stopped)
+void NukedSc55::SetEntry(const int entry)
+{
+	model = entry_model[entry];
+	dev   = DevOfModel(model);
+	if (entry <= kCm32l) la_device = entry;
+	la_active     = -1;
+	tone_map      = DefaultToneMap();
+	last_tone_map = DefaultToneMap();
+	ui_map_mixed  = false;
+	ui_map_shown  = DefaultToneMap();
+	map_reapply   = false;
+	gain_db       = 0.0f;
+	system_mode   = 0;
+	preview_note  = 60;
+	ui_style      = 1; // SC-8820: its own panel only (no SC-D70 in the multi plug-in)
+	mute_mask     = 0;
+	applied_mutes = 0;
+	ui_panel_buttons = 0;
+	ui_encoder       = 0;
+	applied_buttons  = 0;
+	selected_port    = 0;
+	entry_active     = entry;
+}
+
+// "Model" list, state or INI: the units are created again as the new model, like swapping the module (what the host
+// sent before is gone). Each model keeps its own settings (voices, GAIN, tone map, ...) while another one runs.
+// Audio thread; a model whose units cannot be created leaves the plug-in on the previous one.
+void NukedSc55::SwitchEntry()
+{
+	std::lock_guard lock(entry_mx); // StateString() / ParseState() on the main thread wait for the switch
+	const int from = entry_active.load(), to = entry_request.load();
+	if (!EntryAvailable(to)) {
+		entry_request = from;
+		return;
+	}
+	log("Multi: model %s -> %s", EntryKey(from), EntryKey(to));
+	if (from >= 0 && !entry_keep_saved) {
+		char buf[256];
+		if (ModelStateString(buf, sizeof(buf)) > 0) entry_state[from] = buf;
+	}
+	entry_keep_saved = false;
+	StopUnits();
+	SetEntry(to);
+	bool ok = InitModel();
+	if (ok && !entry_state[to].empty()) ModelParseState(entry_state[to].c_str());
+	if (ok && last_sample_rate > 0.0) ok = Activate(last_sample_rate, 1, last_max_frames);
+	if (!ok && from >= 0 && from != to) { // back to the model that ran
+		log("Multi: %s failed, back to %s", EntryKey(to), EntryKey(from));
+		entry_request = from;
+		StopUnits();
+		SetEntry(from);
+		if (InitModel()) {
+			if (!entry_state[from].empty()) ModelParseState(entry_state[from].c_str());
+			if (last_sample_rate > 0.0) Activate(last_sample_rate, 1, last_max_frames);
+		}
+	}
+	// (the host is told by the editor when the user chose the model: state.mark_dirty is a main-thread call)
+}
+#endif
 
 // The MT-32's switches and SELECT (the device's knob) on all units. The knob is a potentiometer
 // (0..1023, starts at the top = "vol:100"); one SELECT detent moves it by kLaKnobStep.: they start identical and get

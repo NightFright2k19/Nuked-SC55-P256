@@ -14,6 +14,11 @@ extern "C" const unsigned char nk_panel88o_b[] asm("nk_panel88o_b");
 extern "C" const unsigned char nk_panel88o_e[] asm("nk_panel88o_e");
 extern "C" const unsigned char nk_sprites88o_b[] asm("nk_sprites88o_b");
 extern "C" const unsigned char nk_sprites88o_e[] asm("nk_sprites88o_e");
+#ifdef NUKED_SC55_MULTI
+// multi plug-in: the SC-88 Pro art as a blob of its own (the SC-88 one is nk_panel88o)
+extern "C" const unsigned char nk_panel88p_b[] asm("nk_panel88p_b");
+extern "C" const unsigned char nk_panel88p_e[] asm("nk_panel88p_e");
+#endif
 
 void ShowSetupMenu(Editor& e); // editor_win32.cpp
 
@@ -152,8 +157,12 @@ void BuildBackground88o(Editor& e)
     e.bg_old   = SelectObject(e.bg_dc, e.bg_bmp);
     ReleaseDC(nullptr, screen);
     const size_t need = static_cast<size_t>(Width) * Height * 4;
-    const size_t have = static_cast<size_t>(nk_panel88o_e - nk_panel88o_b);
-    std::memcpy(bits, nk_panel88o_b, std::min(need, have));
+    const unsigned char* art = nk_panel88o_b;
+    size_t have              = static_cast<size_t>(nk_panel88o_e - nk_panel88o_b);
+#ifdef NUKED_SC55_MULTI
+    if (e.plugin->Is88Pro()) art = nk_panel88p_b, have = static_cast<size_t>(nk_panel88p_e - nk_panel88p_b);
+#endif
+    std::memcpy(bits, art, std::min(need, have));
     lcdview::DrawGlass(e.bg_dc, P88_LCD); // LCD glass with its printed labels
 }
 
