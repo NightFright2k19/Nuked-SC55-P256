@@ -60,6 +60,24 @@ All of these are optional.
 | `NUKED_SC55_NO_BGBOOT=1` | test switch (88emu models): all units boot inside the activation, also on machines with fewer cores than units (the default there is the background boot) |
 | `NUKED_SC55_NO_DISPPACE=1` | test switch: display SysEx to all units, unpaced (old behaviour) |
 
+### Configuration file of the multi plug-in (issue #142, development branch)
+
+**Emu-SC Multi** (and only it) reads an optional text file **`Emu-SC_Multi.ini`** next to the plug-in file (the plug-in file's name with `.ini`, so a renamed copy reads its own file). It is only read, never written, and meant for hosts and drivers without a plug-in window (games with CLAP / VST2 MIDI drivers such as Woof! or DOSBox Staging setups): it chooses the start model and the start values of each model.
+
+```ini
+; Emu-SC_Multi.ini ('#' also starts a comment)
+model = sc55      ; start model: mt32_1, mt32_2, cm32l, sc55, sc88, sc88xx
+voices = 128      ; maximum polyphony (clamped to what the model allows)
+gain = -2.5       ; GAIN in dB (-12 ... +12, decimal point)
+map = 2           ; tone map number as in the state (SC-88: 0..1, SC-88 Pro: 0..2, SC-8850 / SC-8820: 0..3)
+
+[sc55]            ; a section is one model (same keys as above, except model) and wins over the lines above
+voices = 48
+```
+
+- **Order:** a state saved by the host wins over the INI, which wins over the defaults. A model that has no saved settings (a new instance, or a state without a line for that model) takes the INI values when it is started, also after a switch with the Model list. The start model of the INI is used only when no state chooses one; without ROMs for it the highest model starts.
+- Keys and model names are case-insensitive. Invalid values, unknown keys and sections are ignored (and logged); `map` is ignored by models without a tone map. There is deliberately no environment variable for the model; `NUKED_SC55_POLY_VOICES` (see above) still sets the polyphony target at load time.
+
 Build-time options (CMake cache variable or compiler define):
 
 | Option | Meaning |

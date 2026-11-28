@@ -7,6 +7,8 @@
 #include <cstdlib>
 #include <string>
 #include <string_view>
+#include <fstream>
+#include <cctype>
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -249,7 +251,10 @@ bool NukedSc55::Init(const clap_plugin* _plugin_instance)
 #ifdef NUKED_SC55_MULTI
 	// Multi plug-in: which models have ROMs; start with the highest one (a state or the INI may choose another)
 	ScanEntries();
+	ReadIni();
 	int start = -1;
+	if (ini_model >= 0 && entry_have[ini_model]) start = ini_model;
+	else if (ini_model >= 0) log("Multi: INI model %s has no ROMs, using the highest model", EntryKey(ini_model));
 	for (int e = kNumEntries - 1; e >= 0 && start < 0; --e)
 		if (entry_have[e]) start = e;
 	if (start < 0) {
@@ -258,8 +263,12 @@ bool NukedSc55::Init(const clap_plugin* _plugin_instance)
 	}
 	SetEntry(start);
 	entry_request = start;
-#endif
+	if (!InitModel()) return false;
+	ApplyIni(start);
+	return true;
+#else
 	return InitModel();
+#endif
 }
 
 bool NukedSc55::InitModel()
@@ -4417,6 +4426,95 @@ void NukedSc55::SetEntry(const int entry)
 	entry_active     = entry;
 }
 
+static std::string IniTrim(std::string s)
+{
+	const auto b = s.find_first_not_of(" \t\r");
+	if (b == std::string::npos) return {};
+	return s.substr(b, s.find_last_not_of(" \t\r") - b + 1);
+}
+
+// Emu-SC_Multi.ini (the plug-in file's name with .ini) next to the plug-in: "key = value" lines, ';' or '#' starts a comment,
+// "[sc55]" starts the section of a model (mt32_1, mt32_2, cm32l, sc55, sc88, sc88xx); values before any section apply to all
+// models. Keys: model (start model, general part only), voices (maximum polyphony), map (tone map number as in the state),
+// gain (dB, decimal point). Unknown or invalid lines are logged and ignored.
+void NukedSc55::ReadIni()
+{
+	ini_model = -1;
+	ini_entry = {};
+	std::filesystem::path file = path;
+	file.replace_extension(".ini");
+	std::ifstream in(file);
+	if (!in) return;
+	log("Multi: reading %s", file.string().c_str());
+	IniValues general;
+	int section = -1; // -1: general part
+	bool in_section = false;
+	std::array<IniValues, kNumEntries> own; // values written in a model's own section
+	std::array<bool, kNumEntries> own_voices{}, own_map{}, own_gain{};
+	std::string line;
+	while (std::getline(in, line)) {
+		if (const auto c = line.find_first_of(";#"); c != std::string::npos) line.resize(c);
+		line = IniTrim(line);
+		if (line.empty()) continue;
+		if (line.front() == '[') {
+			const std::string name = IniTrim(line.substr(1, line.find(']') == std::string::npos ? std::string::npos : line.find(']') - 1));
+			section = -1;
+			in_section = true;
+			for (int e = 0; e < kNumEntries; ++e)
+				if (name == EntryKey(e)) section = e;
+			if (section < 0) log("Multi: INI: unknown section [%s]", name.c_str());
+			continue;
+		}
+		const auto eq = line.find('=');
+		if (eq == std::string::npos) { log("Multi: INI: ignored line \"%s\"", line.c_str()); continue; }
+		std::string key = IniTrim(line.substr(0, eq)), val = IniTrim(line.substr(eq + 1));
+		for (auto& ch : key) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+		for (auto& ch : val) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+		if (in_section && section < 0) continue; // unknown section: skip its lines
+		IniValues& v = in_section ? own[section] : general;
+		char* end = nullptr;
+		if (key == "model" && !in_section) {
+			ini_model = -1;
+			for (int e = 0; e < kNumEntries; ++e)
+				if (val == EntryKey(e)) ini_model = e;
+			if (ini_model < 0) log("Multi: INI: unknown model \"%s\"", val.c_str());
+		} else if (key == "voices") {
+			const long n = std::strtol(val.c_str(), &end, 10);
+			if (end != val.c_str() && *end == 0 && n >= 1 && n <= 4096) { v.voices = static_cast<int>(n); if (in_section) own_voices[section] = true; }
+			else log("Multi: INI: invalid voices \"%s\"", val.c_str());
+		} else if (key == "map") {
+			const long n = std::strtol(val.c_str(), &end, 10);
+			if (end != val.c_str() && *end == 0 && n >= 0 && n <= 9) { v.map = static_cast<int>(n); if (in_section) own_map[section] = true; }
+			else log("Multi: INI: invalid map \"%s\"", val.c_str());
+		} else if (key == "gain") {
+			const double d = std::strtod(val.c_str(), &end);
+			if (end != val.c_str() && *end == 0 && std::isfinite(d)) {
+				v.gain = std::clamp(static_cast<float>(d), kGainMinDb, kGainMaxDb);
+				v.has_gain = true;
+				if (in_section) own_gain[section] = true;
+			} else log("Multi: INI: invalid gain \"%s\"", val.c_str());
+		} else {
+			log("Multi: INI: unknown key \"%s\"", key.c_str());
+		}
+	}
+	for (int e = 0; e < kNumEntries; ++e) { // own section over the general values
+		ini_entry[e] = general;
+		if (own_voices[e]) ini_entry[e].voices = own[e].voices;
+		if (own_map[e]) ini_entry[e].map = own[e].map;
+		if (own_gain[e]) { ini_entry[e].gain = own[e].gain; ini_entry[e].has_gain = true; }
+	}
+}
+
+// The running model takes the INI values (after InitModel; a saved state does not come here).
+void NukedSc55::ApplyIni(const int entry)
+{
+	if (entry < 0 || entry >= kNumEntries) return;
+	const IniValues& v = ini_entry[entry];
+	if (v.voices > 0) SetMaxVoices(v.voices);
+	if (v.map >= 0 && (HasToneMap() || Is8850() || Is88()) && v.map <= MaxToneMap()) tone_map = v.map;
+	if (v.has_gain) gain_db = v.gain;
+}
+
 // "Model" list, state or INI: the units are created again as the new model, like swapping the module (what the host
 // sent before is gone). Each model keeps its own settings (voices, GAIN, tone map, ...) while another one runs.
 // Audio thread; a model whose units cannot be created leaves the plug-in on the previous one.
@@ -4438,6 +4536,7 @@ void NukedSc55::SwitchEntry()
 	SetEntry(to);
 	bool ok = InitModel();
 	if (ok && !entry_state[to].empty()) ModelParseState(entry_state[to].c_str());
+	else if (ok) ApplyIni(to); // never saved: the INI values (if any), else the defaults
 	if (ok && last_sample_rate > 0.0) ok = Activate(last_sample_rate, 1, last_max_frames);
 	if (!ok && from >= 0 && from != to) { // back to the model that ran
 		log("Multi: %s failed, back to %s", EntryKey(to), EntryKey(from));
