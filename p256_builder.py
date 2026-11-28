@@ -626,6 +626,55 @@ def plan_multi(found, templates: Path = TEMPLATES):
                 models=names, missing=[] if names else ["MT-32 / CM-32L, SC-55, SC-88, SC-8850"])
 
 
+MULTI_INI = """; Emu-SC_Multi.ini - optional settings of the Emu-SC Multi plug-in
+;
+; Keep this file next to Emu-SC_Multi.clap / Emu-SC_Multi.dll. It is only read, never written.
+; A state saved by the host (project, preset) wins over this file.
+; All lines below are examples with the default values: remove the ';' in front of a line to use it.
+; A [section] (mt32_1, mt32_2, cm32l, sc55, sc88, sc88xx) applies only to that model.
+
+; Start model
+; Options: mt32_1, mt32_2, cm32l, sc55, sc88, sc88xx
+; Default: the highest model for which ROMs are available (without ROMs for the chosen one too)
+;model = sc88xx
+
+; Maximum number of active units
+; One unit = 24 voices (SC-55), 28 (SC-55mkII), 32 (MT-32 / CM-32L), 64 (SC-88, SC-88 Pro, SC-8820), 128 (SC-8850)
+; Range: MT-32 / CM-32L: 1-2; SC-55: 1-11 (mkII: 1-10); SC-88 / SC-88 Pro / SC-8820: 1-4; SC-8850: 1-2
+; Default: all units of the model (MT-32 / CM-32L: 1)
+;units = 2
+
+; Volume in dB
+; Range: -12 to +12 (Default: 0)
+;gain = 0
+
+; Tone map (the sound set the parts use); not for MT-32, CM-32L and SC-55
+; SC-88:     0 = SC-55, 1 = SC-88 (default)
+; SC-88 Pro: 0 = SC-55, 1 = SC-88, 2 = SC-88 Pro (default)
+; SC-8820:   0 = SC-55, 1 = SC-88, 2 = SC-88 Pro, 3 = SC-8820 (default)
+; SC-8850:   0 = SC-55, 1 = SC-88, 2 = SC-88 Pro, 3 = SC-8850 (default)
+; A number that does not exist for a model is ignored: put map in the section of its model.
+;map = 3
+
+; Example: settings for one model only
+;[sc55]
+;units = 4
+;gain = -1.5
+"""
+
+
+def write_multi_ini(paths):
+    """Writes the settings file Emu-SC_Multi.ini (MULTI_INI: examples with the default values, all commented out) next to
+    each plug-in file of the multi plug-in; a file that already exists is never replaced. Returns the files created."""
+    created = []
+    for plugin in paths:
+        ini = plugin.with_suffix(".ini")
+        if not ini.exists():
+            ini.write_text(MULTI_INI, encoding="utf-8", newline="\r\n")
+            created.append(ini)
+    return created
+
+
 def build_multi(item, templates: Path = TEMPLATES, output: Path = OUTPUT):
     """Builds the multi plug-in from multi_plan() -> paths written, as build_model()."""
     tpl = templates / f"{MULTI_TEMPLATE}.p256tpl"

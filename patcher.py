@@ -100,8 +100,9 @@ def scan(folder: Path, notes=None):
     return items
 
 
-def build(items, log):
-    """Builds the complete models; log(text). Returns the titles that failed."""
+def build(items, log, ini=False):
+    """Builds the complete models; log(text); ini: also write Emu-SC_Multi.ini next to the multi plug-in (never over an
+    existing file). Returns the titles that failed."""
     failed = []
     for item in items:
         try:
@@ -114,10 +115,18 @@ def build(items, log):
         log(f"[ok] {item['title']}{note}: {', '.join(p.relative_to(PLUGINS.parent).as_posix() for p in paths)}\n")
         for _, role in item['parts']:
             log(f"       {role:8} <- {item['have'][role]}\n")
+        if ini and item['key'] == 'multi':
+            try:
+                made = builder.write_multi_ini(paths)
+            except OSError as e:
+                log(f"[!!] Emu-SC_Multi.ini: {e}\n")
+                failed.append(item['title'])
+                continue
+            log(f"[ok] Emu-SC_Multi.ini: {', '.join(p.relative_to(PLUGINS.parent).as_posix() for p in made) or 'exists, kept'}\n")
     return failed
 
 
-def run_build(folder: Path) -> int:
+def run_build(folder: Path, ini=False) -> int:
     print(f'{NAME} {VERSION}\n')
     builder.lenient_output()
     notes = []
@@ -130,7 +139,7 @@ def run_build(folder: Path) -> int:
         elif it['missing']:
             print(f"[--] {it['title']}: no ROMs found")
     done = [it for it in items if not it['missing']]
-    failed = build(done, lambda t: print(t, end=''))
+    failed = build(done, lambda t: print(t, end=''), ini)
     n = len(done) - len(failed)
     print(f'\n{n} plugin(s) created in {PLUGINS}.' if n else '\nNo plugin created.')
     return 0 if n and not failed else 2
@@ -235,6 +244,8 @@ def main_window():
     rows = ttk.Frame(box)
     rows.grid(row=1, column=0, columnspan=3, sticky='ew', pady=(8, 0))
     rows.columnconfigure(1, weight=1)
+    ini_var = tk.BooleanVar(value=False)            # also write Emu-SC_Multi.ini (issue #142)
+    ini_chk = ttk.Checkbutton(box, variable=ini_var)
     target = ttk.Label(frame, foreground='#444')
     target.grid(row=3, column=0, columnspan=4, sticky='w', pady=(8, 0))
     progress = ttk.Progressbar(frame, mode='determinate')
@@ -293,6 +304,12 @@ def main_window():
                 ttk.Label(rows, text='  ·  '.join(it['models']), foreground='#777',
                           font=('TkDefaultFont', 8)).grid(row=row, column=1, columnspan=2, sticky='w', padx=6)
                 row += 1
+        ini_chk['text'] = T('ini_option', 60)
+        if any(it['key'] == 'multi' and not it['missing'] for it in st['items']):
+            ini_chk.grid(row=2, column=0, columnspan=3, sticky='w', pady=(8, 0))
+        else:
+            ini_chk.grid_remove()
+        ini_chk.state(['disabled'] if st['busy'] else ['!disabled'])
         target['text'] = T('target') + ':  ' + str(PLUGINS)
         key, kw = st['status']
         status['text'] = T(key, 40, **kw)
@@ -457,6 +474,7 @@ def main_window():
 
     def start_patch():
         items = ready_items()
+        want_ini = ini_var.get()
         st['busy'] = True
         open_btn.grid_remove()
         progress.configure(maximum=len(items), value=0)
@@ -466,7 +484,7 @@ def main_window():
             try:
                 for i, it in enumerate(items):
                     q.put(('step', i, len(items), it['title']))
-                    failed += build([it], lambda t: q.put(('line', t)))
+                    failed += build([it], lambda t: q.put(('line', t)), want_ini)
             except Exception as e:              # never leave the window in the "patching" state
                 q.put(('line', f'[!!] {type(e).__name__}: {e}\n'))
                 failed += [it['title'] for it in items if it['title'] not in failed][:1] or ['?']
@@ -540,7 +558,8 @@ if __name__ == '__main__':
         out = option('--selftest-out')
         sys.exit(selftest(Path(out) if out else None))
     elif len(sys.argv) > 1 and sys.argv[1] == '--build':
-        sys.exit(run_build(Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else HERE))
+        args = [a for a in sys.argv[2:] if a != '--ini']     # --ini: also write Emu-SC_Multi.ini
+        sys.exit(run_build(Path(args[0]).resolve() if args else HERE, '--ini' in sys.argv))
     else:
         for opt, env in (('--update-dir', 'NUKED_P256_UPDATE_DIR'), ('--update-test-version', 'NUKED_P256_UPDATE_TEST_VERSION'),
                          ('--after-update', 'NUKED_P256_AFTER_UPDATE')):

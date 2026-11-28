@@ -62,7 +62,7 @@ All of these are optional.
 
 ### Configuration file of the multi plug-in (issue #142, development branch)
 
-**Emu-SC Multi** (and only it) reads an optional text file **`Emu-SC_Multi.ini`** next to the plug-in file (the plug-in file's name with `.ini`, so a renamed copy reads its own file). It is only read, never written, and meant for hosts and drivers without a plug-in window (games with CLAP / VST2 MIDI drivers such as Woof! or DOSBox Staging setups): it chooses the start model and the start values of each model.
+**Emu-SC Multi** (and only it) reads an optional text file **`Emu-SC_Multi.ini`** next to the plug-in file (the plug-in file's name with `.ini`, so a renamed copy reads its own file). It is only read, never written, and meant for hosts and drivers without a plug-in window (games with CLAP / VST2 MIDI drivers such as Woof! or DOSBox Staging setups): it chooses the start model and the start values of each model. The patcher can write a template of the file (all lines commented out, with the defaults and the ranges) next to the plug-ins, see [The patcher](patcher.md#the-patcher).
 
 ```ini
 ; Emu-SC_Multi.ini ('#' also starts a comment)
@@ -76,7 +76,18 @@ units = 2
 ```
 
 - **Order:** a state saved by the host wins over the INI, which wins over the defaults. A model that has no saved settings (a new instance, or a state without a line for that model) takes the INI values when it is started, also after a switch with the Model list. The start model of the INI is used only when no state chooses one; without ROMs for it the highest model starts.
-- **`units`** is the number of units that may be awake at most. One unit holds 24 voices (SC-55 v1.21), 28 (SC-55mkII), 32 (MT-32 / CM-32L), 64 (SC-88, SC-88 Pro, SC-8820) or 128 (SC-8850), so the same number means different polyphony per model. Without `units` a model starts with all its units. There is deliberately no `voices` key.
+- **`units`** is the number of units that may be awake at most. One unit holds a fixed number of voices that differs per model, so the same number means different polyphony:
+
+  | Entry | Voices per unit | `units` | Voices at the maximum | Default (no `units`) |
+  | --- | --- | --- | --- | --- |
+  | `mt32_1`, `mt32_2`, `cm32l` | 32 | 1 to 2 | 32 to 64 | 1 unit (32 voices, like the device) |
+  | `sc55` (v1.21) | 24 | 1 to 11 | 24 to 264 | all (11) |
+  | `sc55` (only mkII ROMs) | 28 | 1 to 10 | 28 to 280 | all (10) |
+  | `sc88` (SC-88 Pro, else SC-88) | 64 | 1 to 4 | 64 to 256 | all (4) |
+  | `sc88xx` as SC-8850 | 128 | 1 to 2 | 128 to 256 | all (2) |
+  | `sc88xx` as SC-8820 (only without SC-8850 ROMs) | 64 | 1 to 4 | 64 to 256 | all (4) |
+
+  Higher values are limited to the maximum. There is deliberately no `voices` key.
 - Keys and model names are case-insensitive. Invalid values, unknown keys and sections are ignored (and logged); `map` is ignored by models without a tone map. There is deliberately no environment variable for the model; `NUKED_SC55_POLY_VOICES` (see above) still sets the polyphony target at load time.
 
 Build-time options (CMake cache variable or compiler define):
