@@ -195,6 +195,17 @@ private:
 	bool entry_keep_saved = false;       // a state was loaded: the switch keeps entry_state of the running model
 	mutable std::mutex entry_mx;         // entry_state and the switch (audio thread) vs. state save / load (main thread)
 	void ScanEntries();
+	// Emu-SC_Multi.ini next to the plug-in file (issue #142, read only, never written): start model and the start values of
+	// each model (voices, map, gain). A saved state wins; an entry without saved settings takes the INI values.
+	struct IniValues {
+		int voices = -1, map = -1;
+		float gain = 0.0f;
+		bool has_gain = false;
+	};
+	int ini_model = -1;                                   // "model=" (entry index), -1 = not set
+	std::array<IniValues, kNumEntries> ini_entry;         // per model (a section [<key>] over the general values)
+	void ReadIni();
+	void ApplyIni(int entry);                             // the running model takes its INI values
 	void SetEntry(int entry);            // model, device and its defaults (units stopped)
 	void SwitchEntry();                  // audio thread: entry_request -> entry_active
 #endif

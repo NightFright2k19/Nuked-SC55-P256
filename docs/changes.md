@@ -29,7 +29,7 @@ This project started as a fork of John Novak's [Nuked-SC55-CLAP](https://github.
 
 - **VST2:** a bridge exposes the CLAP plug-in of the same file as a VST2 plug-in. The VST2 binary interface is described independently in `src/vst2/vst2_abi.h`; **no Steinberg SDK** is used. One file serves as `.clap` and as `.dll`.
 - **Single-file builds with embedded ROMs** (private use only) and **ROM-less templates** plus a Python builder that inserts your ROMs, so no compiler is needed.
-- **Settings only in the plug-in state:** no `.ini`, no registry, no file writes. The state is saved by the host (CLAP state / VST2 chunk), changes are reported to the host.
+- **Settings only in the plug-in state:** no registry, no file writes, and no `.ini` (exception: the multi plug-in reads an optional `Emu-SC_Multi.ini`, read only, see [Plug-in reference](plugins.md)). The state is saved by the host (CLAP state / VST2 chunk), changes are reported to the host.
 
 ### Core and speed
 
