@@ -20,6 +20,10 @@ filenames do not matter - identification is based on the contents via SHA-256).
                                                     device chosen in the SETUP menu; built when at
                                                     least one of the three ROM sets is complete)
 
+  Emu-SC Multi       -> output/.../Emu-SC_Multi.*  (development branch, only with its template: MT-32 (1.x),
+                                                    MT-32 (2.x), CM-32L, SC-55, SC-88 (Pro) and SC-8820 / SC-8850 in
+                                                    one plugin, models without ROMs are left out)
+
 Everything for which a complete ROM set is found will be built.
 SC-55mk2: If only the original rom2 (512 KB) is available, the CTF patch (Capital Tone
 Fallback) is applied during the build; the result is checked against the known CTF checksum.
@@ -549,7 +553,8 @@ def write_pair(plugin: bytes, targets):
 # Multi plug-in "Emu-SC Multi" (issue #142, development branch): one template, the MT-32 / CM-32L sets at locations
 # 0..2 (la_blob) and one set per 88emu model family in a container (multi_blob) at a location of its own. Each family
 # embeds only its preferred set (SC-55 v1.21 before the mkII, SC-88 Pro before the SC-88, SC-8850 before the SC-8820).
-# Built only when the template is there (it is not part of a release yet).
+# Built only when the template is there (it is not part of a release yet): plan_multi() gives the model list item of
+# the patcher, build_model() builds it.
 MULTI_TEMPLATE, MULTI_TITLE = "Emu-SC_Multi", "Emu-SC Multi"
 MULTI_MAGIC = b"NKMS1\0\0\0"
 # location, then per candidate: model key, emu88 device id, (image location, role); for the SC-88 family the image
@@ -576,26 +581,49 @@ def multi_blob(device, images) -> bytes:
     return head + data
 
 
+# Name of an entry of the plug-in's model list, as the plug-in shows it (NukedSc55::EntryName)
+MULTI_NAMES = {"v121": "SC-55", "mk2": "SC-55mkII", "88pro": "SC-88 Pro", "88": "SC-88", "8850": "SC-8850",
+               "8820": "SC-8820"}
+MULTI_LA_NAMES = {"MT-32 old": "MT-32 (1.x)", "MT-32 new": "MT-32 (2.x)", "CM-32L": "CM-32L"}
+
+
 def multi_plan(found):
     """The multi plug-in: dict(sets=[(location, model key, device, [(image location, path)])], la=la_sets,
-    missing=[...]); a family without a complete set is left out (and named in missing)."""
-    sets, missing = [], []
+    models=[(entry name, first file)] in the order of the plug-in's model list, missing=[...], ctf);
+    a family without a complete set is left out (and named in missing). ctf: the SC-55mkII is the entry and its
+    original rom2 gets the CTF patch (as in the SC-55mk2 plug-in)."""
+    sets, missing, ctf = [], [], False
     parts_of = {m[0]: m[3] for m in MODELS}
     for location, candidates in MULTI_FAMILIES:
         for key, device, parts in candidates:
             parts = parts or parts_of[key]
             have = {r: found.get((key, r)) for _, r in parts}
-            if key == "mk2" and have.get("rom2") is None:
-                have["rom2"] = found.get((key, "rom2_orig"))  # 88emu takes the original rom2 as well
+            if key == "mk2" and have.get("rom2") is None and found.get((key, "rom2_orig")):
+                have["rom2"], ctf = found[(key, "rom2_orig")], True  # CTF is applied by build_multi
             if all(have.values()):
                 sets.append((location, key, device, [(loc, have[r]) for loc, r in parts]))
                 break
         else:
-            missing.append("/".join(next(m[2] for m in MODELS if m[0] == k) for k, _, _ in candidates))
+            missing.append("/".join(MULTI_NAMES[k] for k, _, _ in candidates))
     la, _ = la_sets(found)
+    models = [(MULTI_LA_NAMES[r], la[r][1][0]) for _, r in next(m[3] for m in MODELS if m[0] == "la") if r in la]
+    models += [(MULTI_NAMES[key], images[0][1]) for _, key, _, images in sets]
     if not la:
-        missing.append("MT-32 / CM-32L")
-    return dict(sets=sets, la=la, missing=missing)
+        missing.insert(0, "MT-32 / CM-32L")
+    return dict(sets=sets, la=la, models=models, missing=missing, ctf=ctf and any(k == "mk2" for _, k, _, _ in sets))
+
+
+def plan_multi(found, templates: Path = TEMPLATES):
+    """The multi plug-in as an item of the model list (like plan(): key, file, title, parts, have, missing, ctf) when
+    its template is there, else None. It is complete when at least one model has its ROMs (models without ROMs are
+    left out of the plug-in); `models` names the ones it will hold."""
+    if not (templates / f"{MULTI_TEMPLATE}.p256tpl").is_file():
+        return None
+    multi = multi_plan(found)
+    names = [name for name, _ in multi["models"]]
+    return dict(key="multi", file=MULTI_TEMPLATE, title=MULTI_TITLE, parts=[(i, n) for i, n in enumerate(names)],
+                have=dict(multi["models"]) if names else {"": None}, ctf=multi["ctf"], multi=multi,
+                models=names, missing=[] if names else ["MT-32 / CM-32L, SC-55, SC-88, SC-8850"])
 
 
 def build_multi(item, templates: Path = TEMPLATES, output: Path = OUTPUT):
@@ -607,8 +635,16 @@ def build_multi(item, templates: Path = TEMPLATES, output: Path = OUTPUT):
         raise ValueError("no complete ROM set")
     la_parts = next(m[3] for m in MODELS if m[0] == "la")
     entries = [(location, la_blob(*item["la"][role])) for location, role in la_parts if role in item["la"]]
-    for location, _, device, images in item["sets"]:
-        entries.append((location, multi_blob(device, [(loc, path.read_bytes()) for loc, path in images])))
+    for location, key, device, images in item["sets"]:
+        blobs = []
+        for loc, path in images:
+            blob = path.read_bytes()
+            if key == "mk2" and loc == 1 and hashlib.sha256(blob).hexdigest() != CTF_SHA:  # rom2: CTF patch
+                blob = apply_ctf(blob)
+                if hashlib.sha256(blob).hexdigest() != CTF_SHA:
+                    raise ValueError("CTF patch did not produce the expected checksum")
+            blobs.append((loc, blob))
+        entries.append((location, multi_blob(device, blobs)))
     plugin = fill_template(tpl.read_bytes(), entries, MULTI_TITLE)
     kind = verify_plugin(plugin)
     paths = output_paths(kind, MULTI_TEMPLATE, output)
@@ -651,6 +687,8 @@ def build_model(item, templates: Path = TEMPLATES, output: Path = OUTPUT):
     """Builds one complete model -> paths written: (clap, vst2) for Windows, (clap,) for Linux and macOS (a bundle
     folder). Raises ValueError on failure."""
     key, tpl_name, title, parts = item["key"], item["file"], item["title"], item["parts"]
+    if key == "multi":
+        return build_multi(item["multi"], templates, output)
     tpl = templates / f"{tpl_name}.p256tpl"
     if not tpl.is_file():
         raise ValueError(f"template missing ({tpl})")
@@ -717,18 +755,22 @@ def main() -> int:
         for _, role in item["parts"]:
             print(f"       {role:8} <- {item['have'][role].relative_to(HERE)}")
         built += 1
-    if (templates / f"{MULTI_TEMPLATE}.p256tpl").is_file():  # development template (issue #142)
-        multi = multi_plan(found)
-        try:
-            paths = build_multi(multi, templates)
-            print(f"[ok] {MULTI_TITLE}: {', '.join(p.relative_to(HERE).as_posix() for p in paths)}")
-            print(f"       models: {', '.join(sorted(multi['la'])) + ', ' if multi['la'] else ''}"
-                  f"{', '.join(next(m[2] for m in MODELS if m[0] == k) for _, k, _, _ in multi['sets'])}")
-            if multi["missing"]:
-                print(f"       without: {', '.join(multi['missing'])}")
-            built += 1
-        except Exception as e:
-            print(f"[!!] {MULTI_TITLE}: {e if isinstance(e, (ValueError, OSError)) else f'{type(e).__name__}: {e}'}")
+    multi = plan_multi(found, templates)  # development template (issue #142)
+    if multi:
+        if multi["missing"]:
+            print(f"[--] {MULTI_TITLE}: no ROMs found")
+        else:
+            try:
+                paths = build_model(multi, templates)
+                ctf_note = " (CTF patch will be applied)" if multi["ctf"] else ""
+                print(f"[ok] {MULTI_TITLE}{ctf_note}: {', '.join(p.relative_to(HERE).as_posix() for p in paths)}")
+                for name, path in multi["multi"]["models"]:
+                    print(f"       {name:12} <- {path.relative_to(HERE)}")
+                if multi["multi"]["missing"]:
+                    print(f"       without: {', '.join(multi['multi']['missing'])}")
+                built += 1
+            except Exception as e:
+                print(f"[!!] {MULTI_TITLE}: {e if isinstance(e, (ValueError, OSError)) else f'{type(e).__name__}: {e}'}")
     print(f"\n{built} plugin(s) created." if built else "\nNo plugin created.")
     return 0 if built else 2
 

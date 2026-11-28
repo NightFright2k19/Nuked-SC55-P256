@@ -90,7 +90,11 @@ def scan(folder: Path, notes=None):
     if not FROZEN:                              # running from the repository: skip its own files
         skip += [CODE / 'templates', CODE / 'src', CODE / '.git']
     found_notes = []
-    items = builder.plan(builder.scan_roms(folder, skip, found_notes))
+    found = builder.scan_roms(folder, skip, found_notes)
+    items = builder.plan(found)
+    multi = builder.plan_multi(found, TEMPLATES)    # the multi plug-in (issue #142): only when its template is bundled
+    if multi:
+        items.append(multi)
     if notes is not None:
         notes += builder.note_lines(items, found_notes)
     return items
@@ -141,6 +145,13 @@ def selftest(out: Path | None = None) -> int:
         assert builder.verify_plugin(data) == KIND, f'template of another system: {tpl}'   # Windows PE, Linux ELF, Mach-O
         if KIND.startswith('macos'):
             assert builder.verify_plugin(builder.macho_resign(data)) == KIND, f'signature not renewed: {tpl}'
+    multi = TEMPLATES / f'{builder.MULTI_TEMPLATE}.p256tpl'
+    if multi.is_file():                             # optional: only the development builds of the multi plug-in (issue #142)
+        data = builder.fill_template(multi.read_bytes(), [(0, b'\0' * 64)], builder.MULTI_TITLE)
+        assert data.count(builder.MAGIC) == 1, f'template broken: {multi}'
+        assert builder.verify_plugin(data) == KIND, f'template of another system: {multi}'
+        if KIND.startswith('macos'):
+            assert builder.verify_plugin(builder.macho_resign(data)) == KIND, f'signature not renewed: {multi}'
     assert len(builder.apply_ctf(bytes(524288))) == 524288
     for f in ICON_FILES:
         assert (ICONS / f).is_file(), f'icon missing: {ICONS / f}'
@@ -265,7 +276,10 @@ def main_window():
         browse['text'] = T('browse')
         for w in rows.winfo_children():
             w.destroy()
-        for i, it in enumerate(st['items']):
+        row = 0
+        for it in st['items']:
+            i = row
+            row += 1
             if not it['missing']:
                 mark, color, text = '✔', '#1a7f37', T('complete_ctf') if it['ctf'] else T('complete')
             elif any(it['have'].values()):
@@ -275,6 +289,10 @@ def main_window():
             ttk.Label(rows, text=mark, foreground=color, width=2).grid(row=i, column=0, sticky='w')
             ttk.Label(rows, text=it['title']).grid(row=i, column=1, sticky='w', padx=6)
             ttk.Label(rows, text=text, foreground='#555').grid(row=i, column=2, sticky='e')
+            if it.get('models'):                # the multi plug-in: which models it will contain
+                ttk.Label(rows, text='  ·  '.join(it['models']), foreground='#777',
+                          font=('TkDefaultFont', 8)).grid(row=row, column=1, columnspan=2, sticky='w', padx=6)
+                row += 1
         target['text'] = T('target') + ':  ' + str(PLUGINS)
         key, kw = st['status']
         status['text'] = T(key, 40, **kw)
