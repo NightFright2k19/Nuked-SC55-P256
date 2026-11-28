@@ -12,9 +12,6 @@
     defined(NUKED_SC55_DEVICE_LA) || defined(NUKED_SC55_DEVICE_55E) || defined(NUKED_SC55_DEVICE_88PRO)
 #error NUKED_SC55_MULTI chooses the device at run time: no NUKED_SC55_DEVICE_* with it
 #endif
-#if defined(NUKED_SC55_EMBED_ROMS)
-#error NUKED_SC55_MULTI does not embed ROMs yet (issue #142, phase 3)
-#endif
 #endif
 // SC-88 Pro (88emu engine without an SC-8850 / SC-88 device switch)
 #if defined(NUKED_SC55_ENGINE_88PRO) && !defined(NUKED_SC55_MULTI) && !defined(NUKED_SC55_DEVICE_8850) && \
@@ -35,6 +32,7 @@
 #endif
 
 #include <array>
+#include <string>
 #include <atomic>
 #include <condition_variable>
 #include <deque>
@@ -103,7 +101,7 @@ public:
 	// Device of the 88emu units: fixed in a single-model build, chosen from the model in a multi build
 	enum class Dev : uint8_t { Sc88Pro, Sc8850, Sc88, Sc8820, La, Sc55E };
 #ifdef NUKED_SC55_MULTI
-	Dev D() const { return dev; }
+	Dev D() const { return dev.load(std::memory_order_relaxed); }
 #else
 	static constexpr Dev D()
 	{
@@ -145,6 +143,25 @@ public:
 	bool Init(const clap_plugin* plugin_instance);
 	void Shutdown();
 
+#ifdef NUKED_SC55_MULTI
+	static constexpr bool kMulti = true;
+#else
+	static constexpr bool kMulti = false;
+#endif
+#ifdef NUKED_SC55_MULTI
+	// --- Multi plug-in (issue #142): the model entries of the "Model" list, lowest first ---
+	enum Entry : int { kMt32Old, kMt32New, kCm32l, kSc55, kSc88, kSc88xx, kNumEntries };
+	static const char* EntryKey(int entry);      // state key ("mt32_1", "sc55", ...)
+	bool EntryAvailable(int entry) const { return entry >= 0 && entry < kNumEntries && entry_have[entry]; }
+	const char* EntryName(int entry) const;      // device of the entry as found ("SC-88 Pro" or "SC-88", ...)
+	const char* EntryVersion(int entry) const;   // firmware version for MT-32 / CM-32L / SC-55, else ""
+	int ActiveEntry() const { return entry_active.load(); }
+	int RequestedEntry() const { return entry_request.load(); }
+	// Choose a model: the units are created again as that model at the next block (as the SETUP menu "Device" of
+	// the MT-32 plug-in); entries without ROMs are ignored. Stored in the state.
+	void RequestEntry(int entry);
+#endif
+
 	bool Activate(const double sample_rate, const uint32_t min_frame_count,
 	              const uint32_t max_frame_count);
 
@@ -163,6 +180,28 @@ public:
 
 private:
 	std::filesystem::path path = {};
+#ifdef NUKED_SC55_ENGINE_88PRO
+	double last_sample_rate = 0.0;       // of the last Activate(): a device or model switch activates again
+	uint32_t last_max_frames = 0;
+#endif
+	bool InitModel();                    // the model-dependent part of Init (run again by a model switch)
+	void StopUnits();                    // threads stopped, units freed (Shutdown, model switch)
+#ifdef NUKED_SC55_MULTI
+	bool entry_have[kNumEntries] = {};
+	Model entry_model[kNumEntries] = {}; // the device that runs an entry (SC-88: SC-88 Pro or SC-88, ...)
+	bool entry_mk2 = false;              // SC-55 entry: only the mkII set is there
+	std::atomic<int> entry_active{-1}, entry_request{-1};
+	std::array<std::string, kNumEntries> entry_state; // saved settings of each entry (state string of that model)
+	bool entry_keep_saved = false;       // a state was loaded: the switch keeps entry_state of the running model
+	mutable std::mutex entry_mx;         // entry_state and the switch (audio thread) vs. state save / load (main thread)
+	void ScanEntries();
+	void SetEntry(int entry);            // model, device and its defaults (units stopped)
+	void SwitchEntry();                  // audio thread: entry_request -> entry_active
+#endif
+#ifdef NUKED_SC55_EMBED_ROMS
+	// ROM images of the current 88emu device, locations 0..4 (multi build: from the model's set)
+	void EmbeddedImages(const uint8_t* rp[5], size_t rn[5]) const;
+#endif
 
 	Model model = {};
 
@@ -171,7 +210,7 @@ private:
 	const clap_plugin* plugin_instance = nullptr;
 
 #ifdef NUKED_SC55_MULTI
-	Dev dev = Dev::Sc88Pro;
+	std::atomic<Dev> dev{Dev::Sc88Pro}; // written by a model switch (audio thread), read by the editor
 #endif
 
 	// One emulated SC-55 per instance; combined polyphony = N x 24/28.
@@ -392,9 +431,17 @@ public:
 #if defined(NUKED_SC55_ENGINE_88PRO)
 	static constexpr int kMaxPorts = 4;
 	int NumPorts() const { return Is8850() ? 4 : (IsLa() || Is55E()) ? 1 : 2; }
+	// The host-facing note ports: the multi plug-in keeps four for every model, and the
+	// ports the current model lacks are dropped in ProcessEvent (issue #142)
+#ifdef NUKED_SC55_MULTI
+	static constexpr int NotePorts() { return 4; }
+#else
+	int NotePorts() const { return NumPorts(); }
+#endif
 #else
 	static constexpr int kMaxPorts = 1;
 	static constexpr int NumPorts() { return 1; }
+	static constexpr int NotePorts() { return 1; }
 #endif
 	static constexpr int kMaxParts = kMaxPorts * 16;
 	int NumParts() const { return NumPorts() * 16; }
@@ -423,9 +470,15 @@ public:
 	bool XgOnResets() const { return false; }
 #endif
 	// Plugin settings as text (CLAP state, VST2 chunk)
+#ifdef NUKED_SC55_MULTI
+	static constexpr size_t kStateSize = 1024; // "NSC55P2 model=..." plus one line per model
+#else
 	static constexpr size_t kStateSize = 128;
+#endif
 	int StateString(char* buf, size_t size) const;
 	bool ParseState(const char* buf);
+	int ModelStateString(char* buf, size_t size) const; // settings of the running model ("NSC55P1 ...")
+	bool ModelParseState(const char* buf);
 	std::atomic<uint64_t> ui_awake_mask{1}; // awake units (bit i = unit i)
 	std::atomic<bool> lcd_ready{false};   // units exist and may be read by the GUI
 	// Held by Activate() while units are (re)created; the GUI's readers only try it and skip a
@@ -552,8 +605,6 @@ private:
 	char la_version[kLaDevices][16] = {};  // its firmware version
 	static constexpr emu88_device_id kLaDeviceIds[kLaDevices] = {EMU88_DEVICE_MT32_OLD, EMU88_DEVICE_MT32_NEW,
 	                                                               EMU88_DEVICE_CM32L};
-	double last_sample_rate = 0.0;       // of the last Activate(): a device switch activates again
-	uint32_t last_max_frames = 0;
 	void LaPanelInput();
 	void LaSwitchDevice();
 public:
@@ -588,6 +639,7 @@ private:
 	// MIDI input selected by "F5 nn" port-select messages (nn = 1: IN A, 2: IN B, SC-8850
 	// also 3: IN C, 4: IN D); applies to events of the first CLAP note port and to VST2
 	uint8_t selected_port  = 0;
+	static constexpr uint8_t kNoPort = 0xff; // multi plug-in: F5 chose an input the model does not have
 	void InjectShort(uint8_t s, uint8_t d1, uint8_t d2, uint16_t port = 0);
 public:
 #endif

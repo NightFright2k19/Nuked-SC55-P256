@@ -546,6 +546,79 @@ def write_pair(plugin: bytes, targets):
             pass  # a loaded old file may stay behind (Windows); it is removed by the next build
 
 
+# Multi plug-in "Emu-SC Multi" (issue #142, development branch): one template, the MT-32 / CM-32L sets at locations
+# 0..2 (la_blob) and one set per 88emu model family in a container (multi_blob) at a location of its own. Each family
+# embeds only its preferred set (SC-55 v1.21 before the mkII, SC-88 Pro before the SC-88, SC-8850 before the SC-8820).
+# Built only when the template is there (it is not part of a release yet).
+MULTI_TEMPLATE, MULTI_TITLE = "Emu-SC_Multi", "Emu-SC Multi"
+MULTI_MAGIC = b"NKMS1\0\0\0"
+# location, then per candidate: model key, emu88 device id, (image location, role); for the SC-88 family the image
+# locations are those of the single-model templates (MODELS); the SC-55 ones are emu88_set_sc55_rom_images' order
+MULTI_FAMILIES = [
+    (0x10, [("v121", 5, [(0, "rom1"), (1, "rom2"), (2, "wave1"), (3, "wave2"), (4, "wave3")]),
+            ("mk2", 4, [(0, "rom1"), (1, "rom2"), (2, "wave1"), (3, "wave2")])]),
+    (0x11, [("88pro", 2, None), ("88", 0, None)]),
+    (0x12, [("8850", 3, None), ("8820", 13, None)]),
+]
+
+
+def multi_blob(device, images) -> bytes:
+    """One model family set for the multi plug-in: magic, emu88 device id, image count, then per image
+    (location, offset from the start of the blob, size, 0); the images follow, each at a multiple of 64 bytes."""
+    head_size = (16 + 16 * len(images) + 63) & ~63
+    table, data, offset = b"", b"", head_size
+    for location, blob in images:
+        table += struct.pack("<4I", location, offset, len(blob), 0)
+        pad = ((len(blob) + 63) & ~63) - len(blob)
+        data += blob + bytes(pad)
+        offset += len(blob) + pad
+    head = (MULTI_MAGIC + struct.pack("<2I", device, len(images)) + table).ljust(head_size, b"\0")
+    return head + data
+
+
+def multi_plan(found):
+    """The multi plug-in: dict(sets=[(location, model key, device, [(image location, path)])], la=la_sets,
+    missing=[...]); a family without a complete set is left out (and named in missing)."""
+    sets, missing = [], []
+    parts_of = {m[0]: m[3] for m in MODELS}
+    for location, candidates in MULTI_FAMILIES:
+        for key, device, parts in candidates:
+            parts = parts or parts_of[key]
+            have = {r: found.get((key, r)) for _, r in parts}
+            if key == "mk2" and have.get("rom2") is None:
+                have["rom2"] = found.get((key, "rom2_orig"))  # 88emu takes the original rom2 as well
+            if all(have.values()):
+                sets.append((location, key, device, [(loc, have[r]) for loc, r in parts]))
+                break
+        else:
+            missing.append("/".join(next(m[2] for m in MODELS if m[0] == k) for k, _, _ in candidates))
+    la, _ = la_sets(found)
+    if not la:
+        missing.append("MT-32 / CM-32L")
+    return dict(sets=sets, la=la, missing=missing)
+
+
+def build_multi(item, templates: Path = TEMPLATES, output: Path = OUTPUT):
+    """Builds the multi plug-in from multi_plan() -> paths written, as build_model()."""
+    tpl = templates / f"{MULTI_TEMPLATE}.p256tpl"
+    if not tpl.is_file():
+        raise ValueError(f"template missing ({tpl})")
+    if not item["sets"] and not item["la"]:
+        raise ValueError("no complete ROM set")
+    la_parts = next(m[3] for m in MODELS if m[0] == "la")
+    entries = [(location, la_blob(*item["la"][role])) for location, role in la_parts if role in item["la"]]
+    for location, _, device, images in item["sets"]:
+        entries.append((location, multi_blob(device, [(loc, path.read_bytes()) for loc, path in images])))
+    plugin = fill_template(tpl.read_bytes(), entries, MULTI_TITLE)
+    kind = verify_plugin(plugin)
+    paths = output_paths(kind, MULTI_TEMPLATE, output)
+    if kind.startswith("macos"):
+        write_bundle(macho_resign(plugin), paths[0], MULTI_TEMPLATE, MULTI_TITLE)
+    else:
+        write_pair(plugin, paths)
+    return paths
+
+
 def plan(found):
     """Per model: what was found. List of dicts (key, file, title, parts, have, missing, ctf)."""
     result = []
@@ -622,7 +695,8 @@ def main() -> int:
               "      the original file cannot be patched for this purpose). The build is created from 'templates'.\n")
     built = 0
     notes = []
-    items = plan(scan_roms(notes=notes))
+    found = scan_roms(notes=notes)
+    items = plan(found)
     for line in note_lines(items, notes):
         print(line)
     for item in items:
@@ -643,6 +717,18 @@ def main() -> int:
         for _, role in item["parts"]:
             print(f"       {role:8} <- {item['have'][role].relative_to(HERE)}")
         built += 1
+    if (templates / f"{MULTI_TEMPLATE}.p256tpl").is_file():  # development template (issue #142)
+        multi = multi_plan(found)
+        try:
+            paths = build_multi(multi, templates)
+            print(f"[ok] {MULTI_TITLE}: {', '.join(p.relative_to(HERE).as_posix() for p in paths)}")
+            print(f"       models: {', '.join(sorted(multi['la'])) + ', ' if multi['la'] else ''}"
+                  f"{', '.join(next(m[2] for m in MODELS if m[0] == k) for _, k, _, _ in multi['sets'])}")
+            if multi["missing"]:
+                print(f"       without: {', '.join(multi['missing'])}")
+            built += 1
+        except Exception as e:
+            print(f"[!!] {MULTI_TITLE}: {e if isinstance(e, (ValueError, OSError)) else f'{type(e).__name__}: {e}'}")
     print(f"\n{built} plugin(s) created." if built else "\nNo plugin created.")
     return 0 if built else 2
 
