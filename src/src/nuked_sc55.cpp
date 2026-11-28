@@ -4435,7 +4435,7 @@ static std::string IniTrim(std::string s)
 
 // Emu-SC_Multi.ini (the plug-in file's name with .ini) next to the plug-in: "key = value" lines, ';' or '#' starts a comment,
 // "[sc55]" starts the section of a model (mt32_1, mt32_2, cm32l, sc55, sc88, sc88xx); values before any section apply to all
-// models. Keys: model (start model, general part only), voices (maximum polyphony), map (tone map number as in the state),
+// models. Keys: model (start model, general part only), units (maximum number of active units), map (tone map number as in the state),
 // gain (dB, decimal point). Unknown or invalid lines are logged and ignored.
 void NukedSc55::ReadIni()
 {
@@ -4450,7 +4450,7 @@ void NukedSc55::ReadIni()
 	int section = -1; // -1: general part
 	bool in_section = false;
 	std::array<IniValues, kNumEntries> own; // values written in a model's own section
-	std::array<bool, kNumEntries> own_voices{}, own_map{}, own_gain{};
+	std::array<bool, kNumEntries> own_units{}, own_map{}, own_gain{};
 	std::string line;
 	while (std::getline(in, line)) {
 		if (const auto c = line.find_first_of(";#"); c != std::string::npos) line.resize(c);
@@ -4478,10 +4478,10 @@ void NukedSc55::ReadIni()
 			for (int e = 0; e < kNumEntries; ++e)
 				if (val == EntryKey(e)) ini_model = e;
 			if (ini_model < 0) log("Multi: INI: unknown model \"%s\"", val.c_str());
-		} else if (key == "voices") {
+		} else if (key == "units") {
 			const long n = std::strtol(val.c_str(), &end, 10);
-			if (end != val.c_str() && *end == 0 && n >= 1 && n <= 4096) { v.voices = static_cast<int>(n); if (in_section) own_voices[section] = true; }
-			else log("Multi: INI: invalid voices \"%s\"", val.c_str());
+			if (end != val.c_str() && *end == 0 && n >= 1 && n <= 1000) { v.units = static_cast<int>(n); if (in_section) own_units[section] = true; }
+			else log("Multi: INI: invalid units \"%s\"", val.c_str());
 		} else if (key == "map") {
 			const long n = std::strtol(val.c_str(), &end, 10);
 			if (end != val.c_str() && *end == 0 && n >= 0 && n <= 9) { v.map = static_cast<int>(n); if (in_section) own_map[section] = true; }
@@ -4499,7 +4499,7 @@ void NukedSc55::ReadIni()
 	}
 	for (int e = 0; e < kNumEntries; ++e) { // own section over the general values
 		ini_entry[e] = general;
-		if (own_voices[e]) ini_entry[e].voices = own[e].voices;
+		if (own_units[e]) ini_entry[e].units = own[e].units;
 		if (own_map[e]) ini_entry[e].map = own[e].map;
 		if (own_gain[e]) { ini_entry[e].gain = own[e].gain; ini_entry[e].has_gain = true; }
 	}
@@ -4510,7 +4510,7 @@ void NukedSc55::ApplyIni(const int entry)
 {
 	if (entry < 0 || entry >= kNumEntries) return;
 	const IniValues& v = ini_entry[entry];
-	if (v.voices > 0) SetMaxVoices(v.voices);
+	if (v.units > 0) SetMaxVoices(v.units * partials_per_instance); // units awake at most (clamped to the model's maximum)
 	if (v.map >= 0 && (HasToneMap() || Is8850() || Is88()) && v.map <= MaxToneMap()) tone_map = v.map;
 	if (v.has_gain) gain_db = v.gain;
 }

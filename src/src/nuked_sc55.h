@@ -196,9 +196,9 @@ private:
 	mutable std::mutex entry_mx;         // entry_state and the switch (audio thread) vs. state save / load (main thread)
 	void ScanEntries();
 	// Emu-SC_Multi.ini next to the plug-in file (issue #142, read only, never written): start model and the start values of
-	// each model (voices, map, gain). A saved state wins; an entry without saved settings takes the INI values.
+	// each model (units, map, gain). A saved state wins; an entry without saved settings takes the INI values.
 	struct IniValues {
-		int voices = -1, map = -1;
+		int units = -1, map = -1;
 		float gain = 0.0f;
 		bool has_gain = false;
 	};
