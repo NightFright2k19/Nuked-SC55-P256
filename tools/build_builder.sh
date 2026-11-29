@@ -14,7 +14,7 @@ if [ -f $WB/gearmulator/buildwin/source/ronaldo/88emu/88lib/lib88emu.a ]; then
   . ./build8850.sh; NK_SLOT_CAP=36765696 build8850   # 64 KiB + 1 MiB + 2 MiB + 32 MiB
   . ./build88o.sh; NK_SLOT_CAP=8912896 build88o      # 512 KiB + 4 x 2 MiB
   . ./build8820.sh; NK_SLOT_CAP=27394048 build8820   # 128 KiB + 2 MiB + 16 MiB + 8 MiB
-  . ./buildmt32.sh; NK_SLOT_CAP=2621440 buildmt32    # MT-32 old + new + CM-32L (each control, wave, reverb)
+  . ./buildmt32.sh; NK_SLOT_CAP=4259840 buildmt32    # MT-32 old + new + CM-32L (each control, wave, reverb) + CM-32P (program, 3 waves)
 fi
 rm -rf $K && mkdir -p $K/templates $K/roms
 # Builder: p256_builder.py from the repo (p256_repo/, also used by the patcher); ROM note as in the repo

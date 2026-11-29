@@ -7,6 +7,7 @@ Which ROM files each model needs and how they are recognised. Part of the [docum
 | Model | Single-file build | Voices per unit | Units | Total |
 | --- | --- | --- | --- | --- |
 | MT-32 (old / new), CM-32L | yes, one plug-in | 32 | 2 | 64 |
+| CM-64 (CM-32L + CM-32P) | yes, in the same plug-in | 64 | 2 | 128 |
 | SC-55 v1.00 / v1.10 / v1.20 / v2.00 | source builds with external ROMs only | 24 | configurable | - |
 | SC-55 v1.21 | yes | 24 | 11 | 264 |
 | SC-55mk2 v1.01 (CTF) | yes | 28 | 10 | 280 |
@@ -29,6 +30,9 @@ The ROMs are recognised **by content** (SHA-256), not by file name. Dumps of oth
 | CM-32L | control 1.02 (LAPC-I 1.00 when 1.02 is missing) | `cm32l_control.rom` | `08d68695e5bff6bb` (1.00: `c8aea5fb1b281835`) |
 | | PCM (1 MB, or `r15449121` + `r15179945`) | `CM32L_PCM.ROM` | `0dc50190bb7ea3fb` (`d9164063f293410c` + `5ed28de779c05b35`) |
 | | reverb | as MT-32 (new) | |
+| CM-64 (CM-32L + CM-32P) | CM-32L set | as CM-32L above | |
+| | CM-32P program 1.00 (64 KiB) | `cm-32_p__1.0.0.am27c512.7d.ic9` (88emu: `cm32p_program.bin`) | `ccd61a220f433a62` (MD5, SHA-256 `0e65ff79230b314c`) |
+| | CM-32P wave ROMs R15179970 / R15179971 / R15179972 (512 KiB each) | `roland__r15179970__...ic18` / `...r15179971__...ic19` / `...r15179972__...ic20` (88emu: `cm32p_wave0/1/2.bin`) | SHA-256 `51eaac7ced70519d` / `6072c44916bfd68e` / `3e5f6cc5ae5a18e6` |
 | SC-55 v1.21 | rom1 | `sc55_rom1.bin` | `7e1bacd1d7c62ed6` |
 | | rom2 | `sc55_rom2.bin` | `effc6132d68f7e30` |
 | | wave ROM 1 / 2 / 3 | `sc55_waverom1/2/3.bin` | `5655509a531804f9` / `c655b159792d999b` / `334b2d16be3c2362` |
@@ -50,7 +54,7 @@ The ROMs are recognised **by content** (SHA-256), not by file name. Dumps of oth
 | | data | `sc8850_data.bin` | `48eeceb4dbba45b6` |
 | | wave | `sc8850_wave.bin` | `3cfac9db381527a4` |
 
-The SC-88 files are the raw dumps (control ROM 512 KB, four wave ROMs of 2 MB each). The SC-88 Pro files are the raw dumps (control ROM 1 MB, wave ROMs 8 + 8 + 4 MB). The SC-8820 set is the CPU ROM R02015367 (64 KB, the on-chip ROM of the SH7016 CPU; the earlier reconstruction is still accepted by its MD5 from 88emu's ROM list), the program flash of 2000-11-28 (2 MB) and the wave ROMs of 16 + 8 MB. The SC-8850 set is internal 64 KB, program 1 MB, data 2 MB and the wave ROM as one 32 MB file. The MT-32 / CM-32L plug-in is built when at least one of its three sets (MT-32 old, MT-32 new, CM-32L) is complete; devices without a set are greyed out in its SETUP menu. Per device the firmware listed first is used, and the menu shows its version.
+The SC-88 files are the raw dumps (control ROM 512 KB, four wave ROMs of 2 MB each). The SC-88 Pro files are the raw dumps (control ROM 1 MB, wave ROMs 8 + 8 + 4 MB). The SC-8820 set is the CPU ROM R02015367 (64 KB, the on-chip ROM of the SH7016 CPU; the earlier reconstruction is still accepted by its MD5 from 88emu's ROM list), the program flash of 2000-11-28 (2 MB) and the wave ROMs of 16 + 8 MB. The SC-8850 set is internal 64 KB, program 1 MB, data 2 MB and the wave ROM as one 32 MB file. The MT-32 / CM-32L / CM-64 plug-in is built when at least one of its sets (MT-32 old, MT-32 new, CM-32L) is complete; devices without a set are greyed out in its SETUP menu. The CM-64 is available when the CM-32L set and the CM-32P set (program ROM and the three wave ROMs; the LCD character ROM `msm6222b-01.bin` is not needed) are both there. Per device the firmware listed first is used, and the menu shows its version.
 
 > [!NOTE]
 > **Files that are not accepted:** ROMs are recognised by checksum, not by name. A file that cannot be read (for example a cloud file that is not downloaded) and, while a model is incomplete, a `.bin` / `.rom` file with a ROM size but an unknown checksum are listed in the patcher's details log and in the `--build` output.
