@@ -254,7 +254,7 @@ bool NukedSc55::Init(const clap_plugin* _plugin_instance)
 	ReadIni();
 	int start = -1;
 	if (ini_model >= 0 && entry_have[ini_model]) start = ini_model;
-	else if (ini_model >= 0) log("Multi: INI model %s has no ROMs, using the highest model", EntryKey(ini_model));
+	else if (ini_model >= 0) log("INI: model %s has no ROMs, using the highest model", EntryKey(ini_model));
 	for (int e = kNumEntries - 1; e >= 0 && start < 0; --e)
 		if (entry_have[e]) start = e;
 	if (start < 0) {
@@ -267,7 +267,21 @@ bool NukedSc55::Init(const clap_plugin* _plugin_instance)
 	ApplyIni(start);
 	return true;
 #else
-	return InitModel();
+	if (!InitModel()) return false;
+	// The INI next to the plug-in (issue #155): start values; a state the host loads afterwards replaces them
+	ReadIni();
+	int section = 0;
+#if defined(NUKED_SC55_DEVICE_LA)
+	// MT-32 plug-in: "device=" chooses the start device; its section applies (Activate() starts the same device:
+	// the chosen one, else the first of CM-64, CM-32L, MT-32 (new), MT-32 (old) whose ROM set is there)
+	if (ini_model >= 0 && la_have[ini_model]) la_device = ini_model;
+	else if (ini_model >= 0) log("INI: device %d has no ROMs, using the default", ini_model);
+	section = la_device.load();
+	for (const int d : {section, 3, 2, 1, 0})
+		if (la_have[d]) { section = d; break; }
+#endif
+	ApplyIni(section);
+	return true;
 #endif
 }
 
@@ -4469,97 +4483,6 @@ void NukedSc55::SetEntry(const int entry)
 	entry_active     = entry;
 }
 
-static std::string IniTrim(std::string s)
-{
-	const auto b = s.find_first_not_of(" \t\r");
-	if (b == std::string::npos) return {};
-	return s.substr(b, s.find_last_not_of(" \t\r") - b + 1);
-}
-
-// Emu-SC_Multi.ini (the plug-in file's name with .ini) next to the plug-in: "key = value" lines, ';' or '#' starts a comment,
-// "[sc55]" starts the section of a model (mt32_1, mt32_2, cm32l or cm64 (the same entry), sc55, sc88, sc88xx); values before any section apply to all
-// models. Keys: model (start model, general part only), units (maximum number of active units), map (tone map number as in the state),
-// gain (dB, decimal point). Unknown or invalid lines are logged and ignored.
-void NukedSc55::ReadIni()
-{
-	ini_model = -1;
-	ini_entry = {};
-	// INI name of a model entry: the state keys, plus "cm64" for the cm32l entry (it runs as the CM-64 when the CM-32P set is there)
-	const auto entry_by_name = [](const std::string& name) {
-		for (int e = 0; e < kNumEntries; ++e)
-			if (name == EntryKey(e)) return e;
-		return name == "cm64" ? static_cast<int>(kCm32l) : -1;
-	};
-	std::filesystem::path file = path;
-	file.replace_extension(".ini");
-	std::ifstream in(file);
-	if (!in) return;
-	log("Multi: reading %s", file.string().c_str());
-	IniValues general;
-	int section = -1; // -1: general part
-	bool in_section = false;
-	std::array<IniValues, kNumEntries> own; // values written in a model's own section
-	std::array<bool, kNumEntries> own_units{}, own_map{}, own_gain{};
-	std::string line;
-	while (std::getline(in, line)) {
-		if (const auto c = line.find_first_of(";#"); c != std::string::npos) line.resize(c);
-		line = IniTrim(line);
-		if (line.empty()) continue;
-		if (line.front() == '[') {
-			const std::string name = IniTrim(line.substr(1, line.find(']') == std::string::npos ? std::string::npos : line.find(']') - 1));
-			section = entry_by_name(name);
-			in_section = true;
-			if (section < 0) log("Multi: INI: unknown section [%s]", name.c_str());
-			continue;
-		}
-		const auto eq = line.find('=');
-		if (eq == std::string::npos) { log("Multi: INI: ignored line \"%s\"", line.c_str()); continue; }
-		std::string key = IniTrim(line.substr(0, eq)), val = IniTrim(line.substr(eq + 1));
-		for (auto& ch : key) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-		for (auto& ch : val) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-		if (in_section && section < 0) continue; // unknown section: skip its lines
-		IniValues& v = in_section ? own[section] : general;
-		char* end = nullptr;
-		if (key == "model" && !in_section) {
-			ini_model = entry_by_name(val);
-			if (ini_model < 0) log("Multi: INI: unknown model \"%s\"", val.c_str());
-		} else if (key == "units") {
-			const long n = std::strtol(val.c_str(), &end, 10);
-			if (end != val.c_str() && *end == 0 && n >= 1 && n <= 1000) { v.units = static_cast<int>(n); if (in_section) own_units[section] = true; }
-			else log("Multi: INI: invalid units \"%s\"", val.c_str());
-		} else if (key == "map") {
-			const long n = std::strtol(val.c_str(), &end, 10);
-			if (end != val.c_str() && *end == 0 && n >= 0 && n <= 9) { v.map = static_cast<int>(n); if (in_section) own_map[section] = true; }
-			else log("Multi: INI: invalid map \"%s\"", val.c_str());
-		} else if (key == "gain") {
-			const double d = std::strtod(val.c_str(), &end);
-			if (end != val.c_str() && *end == 0 && std::isfinite(d)) {
-				v.gain = std::clamp(static_cast<float>(d), kGainMinDb, kGainMaxDb);
-				v.has_gain = true;
-				if (in_section) own_gain[section] = true;
-			} else log("Multi: INI: invalid gain \"%s\"", val.c_str());
-		} else {
-			log("Multi: INI: unknown key \"%s\"", key.c_str());
-		}
-	}
-	for (int e = 0; e < kNumEntries; ++e) { // own section over the general values
-		ini_entry[e] = general;
-		if (own_units[e]) ini_entry[e].units = own[e].units;
-		if (own_map[e]) ini_entry[e].map = own[e].map;
-		if (own_gain[e]) { ini_entry[e].gain = own[e].gain; ini_entry[e].has_gain = true; }
-	}
-}
-
-// The running model takes the INI values (after InitModel; a saved state does not come here).
-void NukedSc55::ApplyIni(const int entry)
-{
-	if (entry < 0 || entry >= kNumEntries) return;
-	const IniValues& v = ini_entry[entry];
-	if (v.units > 0) SetMaxVoices(v.units * partials_per_instance); // units awake at most (clamped to the model's maximum)
-	if (v.map >= 0 && (HasToneMap() || Is8850() || Is88()) && v.map <= MaxToneMap()) tone_map = v.map;
-	if (v.has_gain) gain_db = v.gain;
-}
-
 // "Model" list, state or INI: the units are created again as the new model, like swapping the module (what the host
 // sent before is gone). Each model keeps its own settings (voices, GAIN, tone map, ...) while another one runs.
 // Audio thread; a model whose units cannot be created leaves the plug-in on the previous one.
@@ -4632,3 +4555,115 @@ bool NukedSc55::GetLaDots(uint8_t* dots, const size_t size)
 	return true;
 }
 #endif
+
+// --- <plug-in file name>.ini next to the plug-in (issues #142 and #155) ---
+
+static std::string IniTrim(std::string s)
+{
+	const auto b = s.find_first_not_of(" \t\r");
+	if (b == std::string::npos) return {};
+	return s.substr(b, s.find_last_not_of(" \t\r") - b + 1);
+}
+
+// Name of a section or of "model=": the multi plug-in's model entries (the state keys, plus "cm64" for the cm32l entry,
+// which runs as the CM-64 when the CM-32P set is there), the MT-32 plug-in's devices; the other plug-ins have none.
+int NukedSc55::IniSection([[maybe_unused]] const std::string& name) const
+{
+#if defined(NUKED_SC55_MULTI)
+	for (int e = 0; e < kNumEntries; ++e)
+		if (name == EntryKey(e)) return e;
+	return name == "cm64" ? static_cast<int>(kCm32l) : -1;
+#elif defined(NUKED_SC55_DEVICE_LA)
+	static_assert(kIniSections == kLaDevices);
+	static const char* const keys[kIniSections] = {"mt32_1", "mt32_2", "cm32l", "cm64"};
+	for (int d = 0; d < kIniSections; ++d)
+		if (name == keys[d]) return d;
+	return -1;
+#else
+	return -1;
+#endif
+}
+
+// The plug-in file's name with .ini, next to the plug-in (read only, never written): "key = value" lines, ';' or '#'
+// starts a comment. Keys: units (maximum number of active units), gain (dB, decimal point), map (tone map number as in
+// the state; models with tone maps only). Plug-ins with several models or devices also take the start model (multi:
+// "model") or start device (MT-32: "device"), general part only, and "[<name>]" sections whose values apply to that
+// model or device only; values
+// before any section apply to all. Unknown or invalid lines are logged and ignored.
+void NukedSc55::ReadIni()
+{
+	ini_model = -1;
+	ini_entry = {};
+	std::filesystem::path file = path;
+	file.replace_extension(".ini");
+	std::ifstream in(file);
+	if (!in) return;
+	log("INI: reading %s", file.string().c_str());
+	IniValues general;
+	int section = -1; // -1: general part
+	bool in_section = false;
+	std::array<IniValues, kIniSections> own; // values written in a section of their own
+	std::array<bool, kIniSections> own_units{}, own_map{}, own_gain{};
+	std::string line;
+	while (std::getline(in, line)) {
+		if (const auto c = line.find_first_of(";#"); c != std::string::npos) line.resize(c);
+		line = IniTrim(line);
+		if (line.empty()) continue;
+		if (line.front() == '[') {
+			const auto close = line.find(']');
+			std::string name = IniTrim(line.substr(1, close == std::string::npos ? std::string::npos : close - 1));
+			for (auto& ch : name) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+			section    = IniSection(name);
+			in_section = true;
+			if (section < 0) log("INI: unknown section [%s]", name.c_str());
+			continue;
+		}
+		const auto eq = line.find('=');
+		if (eq == std::string::npos) { log("INI: ignored line \"%s\"", line.c_str()); continue; }
+		std::string key = IniTrim(line.substr(0, eq)), val = IniTrim(line.substr(eq + 1));
+		for (auto& ch : key) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+		for (auto& ch : val) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+		if (in_section && section < 0) continue; // unknown section: skip its lines
+		IniValues& v = in_section ? own[section] : general;
+		char* end = nullptr;
+		if (key == (kMulti ? "model" : "device") && !in_section && kIniSections > 1) { // (MT-32 plug-in: "device")
+			ini_model = IniSection(val);
+			if (ini_model < 0) log("INI: unknown model \"%s\"", val.c_str());
+		} else if (key == "units") {
+			const long n = std::strtol(val.c_str(), &end, 10);
+			if (end != val.c_str() && *end == 0 && n >= 1 && n <= 1000) { v.units = static_cast<int>(n); if (in_section) own_units[section] = true; }
+			else log("INI: invalid units \"%s\"", val.c_str());
+		} else if (key == "map") {
+			const long n = std::strtol(val.c_str(), &end, 10);
+			if (end != val.c_str() && *end == 0 && n >= 0 && n <= 9) { v.map = static_cast<int>(n); if (in_section) own_map[section] = true; }
+			else log("INI: invalid map \"%s\"", val.c_str());
+		} else if (key == "gain") {
+			const double d = std::strtod(val.c_str(), &end);
+			if (end != val.c_str() && *end == 0 && std::isfinite(d)) {
+				v.gain     = std::clamp(static_cast<float>(d), kGainMinDb, kGainMaxDb);
+				v.has_gain = true;
+				if (in_section) own_gain[section] = true;
+			} else log("INI: invalid gain \"%s\"", val.c_str());
+		} else {
+			log("INI: unknown key \"%s\"", key.c_str());
+		}
+	}
+	for (int e = 0; e < kIniSections; ++e) { // own section over the general values
+		ini_entry[e] = general;
+		if (own_units[e]) ini_entry[e].units = own[e].units;
+		if (own_map[e]) ini_entry[e].map = own[e].map;
+		if (own_gain[e]) { ini_entry[e].gain = own[e].gain; ini_entry[e].has_gain = true; }
+	}
+}
+
+// The running model takes the INI values of its section (after InitModel; a state loaded afterwards replaces them).
+void NukedSc55::ApplyIni(const int section)
+{
+	if (section < 0 || section >= kIniSections) return;
+	const IniValues& v = ini_entry[section];
+	if (v.units > 0) SetMaxVoices(v.units * partials_per_instance); // units awake at most (clamped to the model's maximum)
+#ifdef NUKED_SC55_ENGINE_88PRO
+	if (v.map >= 0 && (HasToneMap() || Is8850() || Is88()) && v.map <= MaxToneMap()) tone_map = v.map;
+#endif
+	if (v.has_gain) gain_db = v.gain;
+}

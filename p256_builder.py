@@ -708,14 +708,75 @@ MULTI_INI = """; Emu-SC_Multi.ini - optional settings of the Emu-SC Multi plug-i
 """
 
 
-def write_multi_ini(paths):
-    """Writes the settings file Emu-SC_Multi.ini (MULTI_INI: examples with the default values, all commented out) next to
-    each plug-in file of the multi plug-in; a file that already exists is never replaced. Returns the files created."""
-    created = []
+# Settings files of the single-model plug-ins (issue #155), the same format as MULTI_INI: model key -> (plug-in name,
+# voices per unit, units, tone maps). Units: the range, all of them are the default (MT-32 / CM-32L / CM-64: 1).
+# Tone maps: the names, the last one is the default; None: the model has none. The MT-32 plug-in alone also takes the
+# start device (device=) and a section per device; the others hold one model and need neither.
+PLUGIN_INI = {
+    "la": ("Emu-MT32", "32 voices (MT-32 / CM-32L), 64 (CM-64)", 2, None),
+    "v121": ("Nuked-SC55 v1.21", "24 voices", 11, None),
+    "mk2": ("Nuked-SC55 MkII", "28 voices", 10, None),
+    "88": ("Emu-SC88", "64 voices", 4, ("SC-55", "SC-88")),
+    "88pro": ("Emu-SC88 Pro", "64 voices", 4, ("SC-55", "SC-88", "SC-88 Pro")),
+    "8820": ("Emu-SC8820", "64 voices", 4, ("SC-55", "SC-88", "SC-88 Pro", "SC-8820")),
+    "8850": ("Emu-SC8850", "128 voices", 2, ("SC-55", "SC-88", "SC-88 Pro", "SC-8850")),
+}
+
+
+def plugin_ini(key, file, windows=True):
+    """Text of the settings file of a single-model plug-in (key and file name as in MODELS): every value line is a
+    commented-out example with the default value. windows: the plug-in also exists as a VST2 .dll (Windows)."""
+    name, per_unit, units, maps = PLUGIN_INI[key]
+    la = key == "la"
+    lines = [f"; {file}.ini - optional settings of the {name} plug-in",
+             ";",
+             f"; Keep this file next to {file}.clap{f' / {file}.dll' if windows else ''}. It is only read, never written.",
+             "; A state saved by the host (project, preset) wins over this file.",
+             "; All lines below are examples with the default values: remove the ';' in front of a line to use it."]
+    if la:
+        lines += ["; A [section] (mt32_1, mt32_2, cm32l, cm64) applies only to that device, when the plug-in starts with it.",
+                  "",
+                  "; Start device",
+                  "; Options: mt32_1 (MT-32, old board, 1.x), mt32_2 (MT-32, new board, 2.x), cm32l (CM-32L), cm64 (CM-64)",
+                  "; Default: cm64 (without its ROMs: cm32l, then mt32_2, then mt32_1); a device without ROMs is ignored",
+                  ";device = cm64"]
+    lines += ["",
+              "; Maximum number of active units",
+              f"; One unit = {per_unit}",
+              f"; Range: 1-{units} (Default: {1 if la else units})",
+              f";units = {1 if la else units}",
+              "",
+              "; Volume in dB",
+              "; Range: -12 to +12 (Default: 0)",
+              ";gain = 0"]
+    if maps:
+        lines += ["",
+                  "; Tone map (the sound set the parts use)",
+                  "; " + ", ".join(f"{i} = {m}" for i, m in enumerate(maps)) + f" (Default: {len(maps) - 1})",
+                  f";map = {len(maps) - 1}"]
+    if la:
+        lines += ["",
+                  "; Example: settings for one device only",
+                  ";[mt32_1]",
+                  ";units = 2",
+                  ";gain = -1.5"]
+    return "\n".join(lines) + "\n"
+
+
+def ini_text(item, windows=True):
+    """Settings file text of a model list item: the multi plug-in or a single-model plug-in."""
+    return MULTI_INI if item["key"] == "multi" else plugin_ini(item["key"], item["file"], windows)
+
+
+def write_ini(item, paths):
+    """Writes the settings file of a built plug-in (ini_text: examples with the default values, all commented out) next
+    to each of its plug-in files (paths of build_model); a file that already exists is never replaced. Returns the files
+    created."""
+    created, text = [], ini_text(item, any(p.suffix == ".dll" for p in paths))   # Linux / macOS: CLAP only
     for plugin in paths:
         ini = plugin.with_suffix(".ini")
         if not ini.exists():
-            ini.write_text(MULTI_INI, encoding="utf-8", newline="\r\n")
+            ini.write_text(text, encoding="utf-8", newline="\r\n")
             created.append(ini)
     return created
 
