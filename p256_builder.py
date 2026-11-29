@@ -626,6 +626,7 @@ def multi_blob(device, images) -> bytes:
 MULTI_NAMES = {"v121": "SC-55", "mk2": "SC-55mkII", "88pro": "SC-88 Pro", "88": "SC-88", "8850": "SC-8850",
                "8820": "SC-8820"}
 MULTI_LA_NAMES = {"MT-32 old": "MT-32 (1.x)", "MT-32 new": "MT-32 (2.x)", "CM-32L": "CM-32L"}
+MULTI_CM64 = "CM-64"  # replaces the CM-32L entry when the CM-32P set is there too (issue #150)
 
 
 def multi_plan(found):
@@ -647,7 +648,9 @@ def multi_plan(found):
         else:
             missing.append("/".join(MULTI_NAMES[k] for k, _, _ in candidates))
     la, _ = la_sets(found)
-    models = [(MULTI_LA_NAMES[r], la[r][1][0]) for _, r in next(m[3] for m in MODELS if m[0] == "la") if r in la]
+    # the CM-64 (CM-32L + CM-32P) takes the CM-32L's place in the list, like SC-88 Pro before SC-88
+    models = [(MULTI_CM64 if r == "CM-32L" and "CM-64" in la else MULTI_LA_NAMES[r], la[r][1][0])
+              for _, r in next(m[3] for m in MODELS if m[0] == "la") if r in la and r != "CM-64"]
     models += [(MULTI_NAMES[key], images[0][1]) for _, key, _, images in sets]
     if not la:
         missing.insert(0, "MT-32 / CM-32L")
@@ -680,9 +683,9 @@ MULTI_INI = """; Emu-SC_Multi.ini - optional settings of the Emu-SC Multi plug-i
 ;model = sc88xx
 
 ; Maximum number of active units
-; One unit = 24 voices (SC-55), 28 (SC-55mkII), 32 (MT-32 / CM-32L), 64 (SC-88, SC-88 Pro, SC-8820), 128 (SC-8850)
-; Range: MT-32 / CM-32L: 1-2; SC-55: 1-11 (mkII: 1-10); SC-88 / SC-88 Pro / SC-8820: 1-4; SC-8850: 1-2
-; Default: all units of the model (MT-32 / CM-32L: 1)
+; One unit = 24 voices (SC-55), 28 (SC-55mkII), 32 (MT-32 / CM-32L), 64 (CM-64, SC-88, SC-88 Pro, SC-8820), 128 (SC-8850)
+; Range: MT-32 / CM-32L / CM-64: 1-2; SC-55: 1-11 (mkII: 1-10); SC-88 / SC-88 Pro / SC-8820: 1-4; SC-8850: 1-2
+; Default: all units of the model (MT-32 / CM-32L / CM-64: 1)
 ;units = 2
 
 ; Volume in dB
@@ -724,7 +727,7 @@ def build_multi(item, templates: Path = TEMPLATES, output: Path = OUTPUT):
     if not item["sets"] and not item["la"]:
         raise ValueError("no complete ROM set")
     la_parts = next(m[3] for m in MODELS if m[0] == "la")
-    entries = [(location, la_blob(*item["la"][role])) for location, role in la_parts if role in item["la"]]
+    entries = [(location, la_set_blob(role, item["la"][role])) for location, role in la_parts if role in item["la"]]
     for location, key, device, images in item["sets"]:
         blobs = []
         for loc, path in images:

@@ -188,6 +188,7 @@ private:
 	void StopUnits();                    // threads stopped, units freed (Shutdown, model switch)
 #ifdef NUKED_SC55_MULTI
 	bool entry_have[kNumEntries] = {};
+	bool entry_cm64 = false;             // the CM-32L entry runs as the CM-64 (CM-32P set present too)
 	Model entry_model[kNumEntries] = {}; // the device that runs an entry (SC-88: SC-88 Pro or SC-88, ...)
 	bool entry_mk2 = false;              // SC-55 entry: only the mkII set is there
 	std::atomic<int> entry_active{-1}, entry_request{-1};

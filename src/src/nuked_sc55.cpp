@@ -286,7 +286,8 @@ bool NukedSc55::InitModel()
 	if (Is8850()) {
 		partials_per_instance = 128; // SC-8850: 128 voices per unit (two XP tone generators)
 	} else if (IsLa()) {
-		partials_per_instance = 32;  // MT-32 / CM-32L: 32 partials per unit
+		partials_per_instance = kMulti ? LaPartialsFor(la_device.load()) : 32; // MT-32 / CM-32L: 32 partials per unit, CM-64: 64
+		if (kMulti) target_voices = 2 * partials_per_instance; // two units (the standalone plug-in switches in Activate())
 	} else if (Is55E()) {
 		if (!E55SetRoms()) return false; // also tells v1.21 from the mkII
 		partials_per_instance = e55_mk2 ? 28 : 24;
@@ -4364,7 +4365,7 @@ const char* NukedSc55::EntryName(const int entry) const
 	switch (entry) {
 	case kMt32Old: return "MT-32 (1.x)";
 	case kMt32New: return "MT-32 (2.x)";
-	case kCm32l: return "CM-32L";
+	case kCm32l: return entry_cm64 ? "CM-64" : "CM-32L"; // the CM-64 replaces the CM-32L when both of its sets are there (issue #150)
 	case kSc55: return entry_mk2 ? "SC-55mkII" : "SC-55";
 	case kSc88: return entry_model[kSc88] == Model::Sc88 ? "SC-88" : "SC-88 Pro";
 	case kSc88xx: return entry_model[kSc88xx] == Model::Sc8820 ? "SC-8820" : "SC-8850";
@@ -4374,7 +4375,7 @@ const char* NukedSc55::EntryName(const int entry) const
 
 const char* NukedSc55::EntryVersion(const int entry) const
 {
-	if (entry >= kMt32Old && entry <= kCm32l) return la_version[entry];
+	if (entry >= kMt32Old && entry <= kCm32l) return la_version[entry]; // (the CM-64 has the version of the CM-32L set)
 	if (entry == kSc55) return entry_mk2 ? "1.01" : "1.21";
 	return "";
 }
@@ -4389,6 +4390,7 @@ void NukedSc55::RequestEntry(const int entry)
 void NukedSc55::ScanEntries()
 {
 	for (auto& h : entry_have) h = false;
+	entry_cm64 = false;
 	entry_model[kMt32Old] = entry_model[kMt32New] = entry_model[kCm32l] = Model::Mt32;
 	entry_model[kSc55]   = Model::Sc55E;
 	entry_model[kSc88]   = Model::Sc88Pro;
@@ -4397,11 +4399,13 @@ void NukedSc55::ScanEntries()
 	for (int k = 0; k < g_embedded_rom_count; ++k) {
 		const auto& r = g_embedded_roms[k];
 		const size_t n = static_cast<size_t>(r.end - r.begin);
-		if (r.location < kLaDevices && n >= 40 && std::memcmp(r.begin, "NKLA1\0\0\0", 8) == 0) {
+		if (r.location < kLaCm64 && n >= 40 && std::memcmp(r.begin, "NKLA1\0\0\0", 8) == 0) {
 			entry_have[r.location] = true;
 			std::memcpy(la_version[r.location], r.begin + 8, 15);
 		}
+		if (r.location == kLaCm64 && n >= 40 && std::memcmp(r.begin, "NKP32\0\0\0", 8) == 0) entry_cm64 = true; // the CM-32P set
 	}
+	entry_cm64 = entry_cm64 && entry_have[kCm32l]; // CM-64 = CM-32L + CM-32P: the family entry runs it when both are there
 	MultiSet set;
 	if (FindMultiSet(kMultiLocSc55, set)) {
 		entry_have[kSc55] = true;
@@ -4422,10 +4426,11 @@ void NukedSc55::ScanEntries()
 			emu88_add_rom_path((base / sub).string().c_str());
 		emu88_add_rom_path(base.string().c_str());
 	}
-	for (int d = 0; d < kLaDevices; ++d) {
+	for (int d = 0; d < kLaCm64; ++d) {
 		entry_have[d] = emu88_is_device_available(kLaDeviceIds[d]) != 0;
 		la_version[d][0] = 0; // (the firmware version is known for embedded sets only)
 	}
+	entry_cm64 = emu88_is_device_available(EMU88_DEVICE_CM64) != 0;
 	entry_mk2         = !emu88_is_device_available(EMU88_DEVICE_SC55) && emu88_is_device_available(EMU88_DEVICE_SC55MK2);
 	entry_have[kSc55] = emu88_is_device_available(EMU88_DEVICE_SC55) || entry_mk2;
 	if (emu88_is_device_available(EMU88_DEVICE_SC88PRO)) entry_have[kSc88] = true;
@@ -4441,7 +4446,10 @@ void NukedSc55::SetEntry(const int entry)
 {
 	model = entry_model[entry];
 	dev   = DevOfModel(model);
-	if (entry <= kCm32l) la_device = entry;
+	if (entry <= kCm32l) {
+		la_device = entry == kCm32l && entry_cm64 ? kLaCm64 : entry; // the CM-64 takes the CM-32L's place when its ROMs are there
+		partials_per_instance = LaPartialsFor(la_device.load());
+	}
 	la_active     = -1;
 	tone_map      = DefaultToneMap();
 	last_tone_map = DefaultToneMap();
