@@ -4477,13 +4477,19 @@ static std::string IniTrim(std::string s)
 }
 
 // Emu-SC_Multi.ini (the plug-in file's name with .ini) next to the plug-in: "key = value" lines, ';' or '#' starts a comment,
-// "[sc55]" starts the section of a model (mt32_1, mt32_2, cm32l, sc55, sc88, sc88xx); values before any section apply to all
+// "[sc55]" starts the section of a model (mt32_1, mt32_2, cm32l or cm64 (the same entry), sc55, sc88, sc88xx); values before any section apply to all
 // models. Keys: model (start model, general part only), units (maximum number of active units), map (tone map number as in the state),
 // gain (dB, decimal point). Unknown or invalid lines are logged and ignored.
 void NukedSc55::ReadIni()
 {
 	ini_model = -1;
 	ini_entry = {};
+	// INI name of a model entry: the state keys, plus "cm64" for the cm32l entry (it runs as the CM-64 when the CM-32P set is there)
+	const auto entry_by_name = [](const std::string& name) {
+		for (int e = 0; e < kNumEntries; ++e)
+			if (name == EntryKey(e)) return e;
+		return name == "cm64" ? static_cast<int>(kCm32l) : -1;
+	};
 	std::filesystem::path file = path;
 	file.replace_extension(".ini");
 	std::ifstream in(file);
@@ -4501,10 +4507,8 @@ void NukedSc55::ReadIni()
 		if (line.empty()) continue;
 		if (line.front() == '[') {
 			const std::string name = IniTrim(line.substr(1, line.find(']') == std::string::npos ? std::string::npos : line.find(']') - 1));
-			section = -1;
+			section = entry_by_name(name);
 			in_section = true;
-			for (int e = 0; e < kNumEntries; ++e)
-				if (name == EntryKey(e)) section = e;
 			if (section < 0) log("Multi: INI: unknown section [%s]", name.c_str());
 			continue;
 		}
@@ -4517,9 +4521,7 @@ void NukedSc55::ReadIni()
 		IniValues& v = in_section ? own[section] : general;
 		char* end = nullptr;
 		if (key == "model" && !in_section) {
-			ini_model = -1;
-			for (int e = 0; e < kNumEntries; ++e)
-				if (val == EntryKey(e)) ini_model = e;
+			ini_model = entry_by_name(val);
 			if (ini_model < 0) log("Multi: INI: unknown model \"%s\"", val.c_str());
 		} else if (key == "units") {
 			const long n = std::strtol(val.c_str(), &end, 10);
