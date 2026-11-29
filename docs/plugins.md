@@ -21,7 +21,7 @@ Plug-in names and IDs, the plug-in state and the configuration options. Part of 
 - Category: instrument/synth; flags: editor, replacing, program chunks. VST2 vendor `Emu MT-32 P256` (MT-32 / CM-32L), `Nuked SC-55 P256` (SC-55; SC-88 and SC-88 Pro: `Emu SC-88 P256`, SC-8820: `Emu SC-8820 P256`, SC-8850: `Emu SC-8850 P256`).
 - The IDs of the plug-ins never changed since the first version, so projects stay compatible. Hosts may show a new vendor after a rescan.
 - Windows version info: product name, description and internal name are the display name; file and product version are the build date (`2026.10.07` is stored as `2026,10,7,0` numerically, which Windows shows as `2026.10.7.0`).
-- A DLL with ROMs is large: about 10 MB for the MT-32 / CM-32L (2.4 MB ROMs for all three devices, 4 MB panel graphics), about 14 MB for the SC-88 (8.5 MB ROMs), about 27 MB for the SC-88 Pro (21 MB ROMs, 1 MB panel graphics), about 35 MB for the SC-8820 (26 MB ROMs, 4 MB panel graphics for both interfaces), about 42 MB for the SC-8850 (35 MB ROMs).
+- A DLL with ROMs is large: about 12 MB for the MT-32 / CM-32L / CM-64 (4.1 MB ROMs for all four devices, 4 MB panel graphics), about 14 MB for the SC-88 (8.5 MB ROMs), about 27 MB for the SC-88 Pro (21 MB ROMs, 1 MB panel graphics), about 35 MB for the SC-8820 (26 MB ROMs, 4 MB panel graphics for both interfaces), about 42 MB for the SC-8850 (35 MB ROMs).
 
 ---
 
@@ -30,7 +30,7 @@ Plug-in names and IDs, the plug-in state and the configuration options. Part of 
 The DLL **never writes files**. The only state is the plug-in state, saved by the host in the CLAP `state` extension or as a VST2 chunk (opcodes 23/24). A change in the menu is reported to the host (CLAP `state.mark_dirty`, VST2 `audioMasterUpdateDisplay`). The state is a short ASCII string:
 
 ```
-NSC55P1 max_voices=<n> gain=<-120..120> dev=<0..2>                      MT-32 (dev: 0 MT-32 old, 1 MT-32 new, 2 CM-32L)
+NSC55P1 max_voices=<n> gain=<-120..120> dev=<0..3>                      MT-32 (dev: 0 MT-32 old, 1 MT-32 new, 2 CM-32L, 3 CM-64)
 NSC55P1 max_voices=<n> gain=<-120..120>                                 SC-55 plug-ins (gain in 0.1 dB)
 NSC55P1 max_voices=<n> map=<0..1> gain=<-120..120> smode=<0..1>          SC-88 (map: 0 SC-55, 1 SC-88)
 NSC55P1 max_voices=<n> map=<0..2> gain=<-120..120> pnote=<0..127> smode=<0..1>    SC-88 Pro
@@ -40,7 +40,7 @@ NSC55P1 max_voices=<n> gain=<-120..120>                                 SC-8850
 
 `smode` = last system mode chosen in the SETUP menu (0 = Mode 1, 1 = Mode 2). It is only the mark in the menu: loading a state sends nothing, and the start-up stays as before (SC-55 / SC-55mkII: GS reset at boot, 88emu devices: factory state without a reset).
 
-A new plug-in instance starts with the maximum number of voices (MT-32 / CM-32L: 32, one unit like the device). Old chunks without `map=` start with the SC-88 Pro map (before Issue #20: SC-88); chunks with `map=` keep their map. Whether a particular host or driver keeps the chunk is up to the host; if it does not, the plug-in starts with the maximum each time, which is harmless.
+A new plug-in instance starts with the maximum number of voices (MT-32 / CM-32L: 32, CM-64: 64, one unit like the device). Old chunks without `map=` start with the SC-88 Pro map (before Issue #20: SC-88); chunks with `map=` keep their map. Whether a particular host or driver keeps the chunk is up to the host; if it does not, the plug-in starts with the maximum each time, which is harmless.
 
 ---
 

@@ -424,13 +424,15 @@ void ShowSetupMenu(Editor& e)
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(m, MF_STRING | MF_GRAYED, 0, T(L"Device", L"Ger\u00e4t"));
         const wchar_t* names[NukedSc55::kLaDevices] = {T(L"MT-32 (old", L"MT-32 (alt"), T(L"MT-32 (new", L"MT-32 (neu"),
-                                                       L"CM-32L ("};
+                                                       L"CM-32L (", L"CM-64 ("};
         for (int d = 0; d < NukedSc55::kLaDevices; ++d) {
             wchar_t s[96];
             const bool have = p.LaAvailable(d);
-            std::swprintf(s, 96, L"   %ls%ls%hs)%ls", names[d], have ? (d == 2 ? L"v" : L", v") : L"", p.LaVersion(d),
-                          d == 2 ? T(L"\t(default)", L"\t(Standard)") : L"");
-            if (!have && d == 2) std::swprintf(s, 96, L"   CM-32L%ls", T(L"\t(default)", L"\t(Standard)"));
+            const bool is_default = d == (p.LaAvailable(NukedSc55::kLaCm64) ? NukedSc55::kLaCm64 : 2); // CM-64 when its ROMs are there (issue #150)
+            std::swprintf(s, 96, L"   %ls%ls%hs)%ls", names[d], have ? (d >= 2 ? L"v" : L", v") : L"", p.LaVersion(d),
+                          is_default ? T(L"\t(default)", L"\t(Standard)") : L"");
+            if (!have && d >= 2) std::swprintf(s, 96, L"   %ls%ls", d == 2 ? L"CM-32L" : L"CM-64",
+                                               is_default ? T(L"\t(default)", L"\t(Standard)") : L"");
             AppendMenuW(m, MF_STRING | (dev == d ? MF_CHECKED : 0) | (have ? 0 : MF_GRAYED), 30 + d, s);
         }
     }

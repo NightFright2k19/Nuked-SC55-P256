@@ -5,6 +5,7 @@ diff --git a/source/cpu/dsp56300 b/source/cpu/dsp56300
 -Subproject commit 8b731966f9792789adc39fe180a8cf68508f816a
 +Subproject commit 8b731966f9792789adc39fe180a8cf68508f816a-dirty
 diff --git a/source/cpu/h8500/bus.hpp b/source/cpu/h8500/bus.hpp
+diff --git a/source/cpu/h8500/bus.hpp b/source/cpu/h8500/bus.hpp
 index 17ded73..1fd2b50 100644
 --- a/source/cpu/h8500/bus.hpp
 +++ b/source/cpu/h8500/bus.hpp
@@ -227,6 +228,37 @@ index f82e7ae..d020758 100644
 +}
 +
 +}  // namespace h8500
+diff --git a/source/ronaldo/88emu/88lib/boards/cm32p.h b/source/ronaldo/88emu/88lib/boards/cm32p.h
+index c60daa6..3610738 100644
+--- a/source/ronaldo/88emu/88lib/boards/cm32p.h
++++ b/source/ronaldo/88emu/88lib/boards/cm32p.h
+@@ -42,6 +42,10 @@ namespace emu88Lib
+ 		void reset();
+ 		SampleFrame renderSample();
+ 		const std::pair<float, float>& analogSample() const { return m_analogSample; }
++		// Nuked SC-55 Poly: PCM voices playing, MIDI IN state and rate limit
++		int activeVoiceCount() const { return static_cast<int>(m_lp.activeVoiceCount()); }
++		bool midiInIdle() const { return !m_midiIn || m_midiIn->idle(); }
++		void setMidiInRate(const float _bytesPerSecond) { if(m_midiIn) m_midiIn->setRateLimit(_bytesPerSecond); }
+ 		// The board's one MIDI IN, which every port a song addresses arrives at.
+ 		void addMidiEvent(const synthLib::SMidiEvent& event);
+ 		void readMidiOut(std::vector<synthLib::SMidiEvent>& events);
+diff --git a/source/ronaldo/88emu/88lib/boards/cm64.h b/source/ronaldo/88emu/88lib/boards/cm64.h
+index 42c1b6d..5918ac1 100644
+--- a/source/ronaldo/88emu/88lib/boards/cm64.h
++++ b/source/ronaldo/88emu/88lib/boards/cm64.h
+@@ -39,6 +39,11 @@ namespace emu88Lib
+ 			SampleFrame pcm;
+ 		};
+ 
++		// Nuked SC-55 Poly: LA partials plus PCM voices sounding, MIDI IN state and rate limit of both halves
++		int activeVoiceCount() const { return m_la.activePartialCount() + m_pcm.activeVoiceCount(); }
++		bool midiInIdle() const { return m_la.midiInIdle() && m_pcm.midiInIdle(); }
++		void setMidiInRate(const float _bytesPerSecond) { m_la.setMidiInRate(_bytesPerSecond); m_pcm.setMidiInRate(_bytesPerSecond); }
++
+ 		void reset();
+ 		Frames renderFrames();
+ 		void setButtons(uint32_t buttons) { m_la.setButtons(buttons); }
 diff --git a/source/ronaldo/88emu/88lib/boards/laBoard.h b/source/ronaldo/88emu/88lib/boards/laBoard.h
 index e1237d2..a5cf5a7 100644
 --- a/source/ronaldo/88emu/88lib/boards/laBoard.h
@@ -646,7 +678,7 @@ index e40ec7a..ca55f3c 100644
  		xpLib::XP m_xp;
  		Lcd m_lcd;
 diff --git a/source/ronaldo/88emu/88lib/c_interface.cpp b/source/ronaldo/88emu/88lib/c_interface.cpp
-index 33aaa56..8d9a761 100644
+index 33aaa56..656a0db 100644
 --- a/source/ronaldo/88emu/88lib/c_interface.cpp
 +++ b/source/ronaldo/88emu/88lib/c_interface.cpp
 @@ -1,3 +1,4 @@
@@ -714,7 +746,7 @@ index 33aaa56..8d9a761 100644
  
  	auto device = std::make_unique<emu88Lib::HardwareDevice>(params, boot, _context->pcmCard);
  	if(!device->isValid())
-@@ -521,3 +547,219 @@ void emu88_render_bit16s(const emu88_context _context, int16_t* _stream, const u
+@@ -521,3 +547,242 @@ void emu88_render_bit16s(const emu88_context _context, int16_t* _stream, const u
  }
  
  } // extern "C"
@@ -930,12 +962,35 @@ index 33aaa56..8d9a761 100644
 +	return EMU88_RC_OK;
 +}
 +
++emu88_return_code emu88_set_cm32p_rom_images(const uint8_t* program, const size_t programSize,
++	const uint8_t* wave0, const size_t wave0Size, const uint8_t* wave1, const size_t wave1Size,
++	const uint8_t* wave2, const size_t wave2Size)
++{
++	if(!program && !wave0 && !wave1 && !wave2)
++	{
++		emu88Lib::RomLoader::setInjectedCm32pRomImages(nullptr);
++		return EMU88_RC_OK;
++	}
++	emu88Lib::RomLoader::Cm32pRomImages im;
++	im.program = program; im.programSize = programSize;
++	im.wave[0] = wave0; im.waveSize[0] = wave0Size;
++	im.wave[1] = wave1; im.waveSize[1] = wave1Size;
++	im.wave[2] = wave2; im.waveSize[2] = wave2Size;
++	emu88Lib::RomLoader::setInjectedCm32pRomImages(&im);
++	if(!emu88Lib::RomLoader::findCm32pRomSet().isValid())
++	{
++		emu88Lib::RomLoader::setInjectedCm32pRomImages(nullptr);
++		return EMU88_RC_INVALID_ARGUMENT;
++	}
++	return EMU88_RC_OK;
++}
++
 +void emu88_set_midi_in_rate(emu88_context context, const float bytesPerSecond)
 +{
 +	if(context && context->device) context->device->setMidiInRate(bytesPerSecond);
 +}
 diff --git a/source/ronaldo/88emu/88lib/c_interface.h b/source/ronaldo/88emu/88lib/c_interface.h
-index 9bdcfd5..de64465 100644
+index 9bdcfd5..af4c6ff 100644
 --- a/source/ronaldo/88emu/88lib/c_interface.h
 +++ b/source/ronaldo/88emu/88lib/c_interface.h
 @@ -171,6 +171,8 @@ EMU88_EXPORT void emu88_free_context(emu88_context context);
@@ -947,7 +1002,7 @@ index 9bdcfd5..de64465 100644
  /* The PCM card in the slot of a device that has one, as a raw SN-U110 series card image of up to
   * 512 KiB in either of the two dump byte orders; the image is copied. NULL or 0 empties the slot.
   * Fails with EMU88_RC_INVALID_ARGUMENT when the image is not readable as a card. */
-@@ -238,6 +240,62 @@ EMU88_EXPORT int emu88_is_display_on(emu88_context context, unsigned screen);
+@@ -238,6 +240,67 @@ EMU88_EXPORT int emu88_is_display_on(emu88_context context, unsigned screen);
   * closed synth produces silence. */
  EMU88_EXPORT void emu88_render_bit16s(emu88_context context, int16_t* stream, uint32_t length);
  EMU88_EXPORT void emu88_render_float(emu88_context context, float* stream, uint32_t length);
@@ -1001,6 +1056,11 @@ index 9bdcfd5..de64465 100644
 +/* Nuked SC-55 Poly: an LA board's ROM set from memory, for EMU88_DEVICE_MT32_OLD, _MT32_NEW, _CM32L
 + * or _CM32LN: control 64 KiB (128 KiB on the new MT-32; the old one's IC27/IC26 pair interleaved),
 + * wave 512 KiB or 1 MiB, reverb 32 KiB. Only the pointers are kept. */
++/* Nuked SC-55 Poly: the CM-32P's images (CM-32P and CM-64): program 64 KiB, three wave ROMs of 512 KiB, as the
++ * ROM files are named cm32p_program.bin and cm32p_wave0..2.bin. All NULL clears them. Only pointers are kept. */
++EMU88_EXPORT emu88_return_code emu88_set_cm32p_rom_images(const uint8_t* program, size_t programSize,
++	const uint8_t* wave0, size_t wave0Size, const uint8_t* wave1, size_t wave1Size,
++	const uint8_t* wave2, size_t wave2Size);
 +EMU88_EXPORT emu88_return_code emu88_set_la_rom_images(emu88_device_id device, const uint8_t* control,
 +	size_t controlSize, const uint8_t* wave, size_t waveSize, const uint8_t* reverb, size_t reverbSize);
 +/* Nuked SC-55 Poly: MIDI IN byte rate of an LA board (3125 = MIDI wire speed, the default). */
@@ -1011,7 +1071,7 @@ index 9bdcfd5..de64465 100644
  #ifdef __cplusplus
  }
 diff --git a/source/ronaldo/88emu/88lib/hardwareDevice.cpp b/source/ronaldo/88emu/88lib/hardwareDevice.cpp
-index 6814bea..b6a6f9f 100644
+index 6814bea..cca47b8 100644
 --- a/source/ronaldo/88emu/88lib/hardwareDevice.cpp
 +++ b/source/ronaldo/88emu/88lib/hardwareDevice.cpp
 @@ -28,8 +28,6 @@ namespace emu88Lib
@@ -1102,7 +1162,7 @@ index 6814bea..b6a6f9f 100644
  		if(m_mv30)
  			m_mv30->readParts(m_mv30PartsScratch);
  		std::unique_lock lock(m_displayMutex, std::try_to_lock);
-@@ -843,3 +873,52 @@ namespace emu88Lib
+@@ -843,3 +873,57 @@ namespace emu88Lib
  			m_activeChannels &= ~channelMask;
  	}
  }
@@ -1112,13 +1172,16 @@ index 6814bea..b6a6f9f 100644
 +	void HardwareDevice::setMidiInRate(const float _bytesPerSecond)
 +	{
 +		if(m_la) m_la->setMidiInRate(_bytesPerSecond);
++		if(m_cm32p) m_cm32p->setMidiInRate(_bytesPerSecond);
++		if(m_cm64) m_cm64->setMidiInRate(_bytesPerSecond);
 +	}
 +
 +	int HardwareDevice::activeVoiceCount() const
 +	{
 +		return m_sc88Pro ? m_sc88Pro->activeVoiceCount() : m_sc8850 ? m_sc8850->activeVoiceCount()
 +			: m_sc88 ? m_sc88->activeVoiceCount() : m_sc8820 ? m_sc8820->activeVoiceCount()
-+			: m_la ? m_la->activePartialCount() : -1;
++			: m_la ? m_la->activePartialCount() : m_cm64 ? m_cm64->activeVoiceCount()
++			: m_cm32p ? m_cm32p->activeVoiceCount() : -1;
 +	}
 +
 +	size_t HardwareDevice::midiInBacklog() const
@@ -1130,6 +1193,8 @@ index 6814bea..b6a6f9f 100644
 +		if(m_sc88Pro) n += m_sc88Pro->midiInBacklogBytes();
 +		if(m_sc88) n += m_sc88->midiInBacklogBytes();
 +		if(m_la && !m_la->midiInIdle()) ++n;
++		if(m_cm32p && !m_cm32p->midiInIdle()) ++n;
++		if(m_cm64 && !m_cm64->midiInIdle()) ++n;
 +		return n;
 +	}
 +
@@ -1185,7 +1250,7 @@ index e57f3f3..66e8434 100644
  		{
  			enum class Type : uint8_t { None, Character, Graphic };
 diff --git a/source/ronaldo/88emu/88lib/rom/romloader.cpp b/source/ronaldo/88emu/88lib/rom/romloader.cpp
-index a5b0861..e096da5 100644
+index a5b0861..608cf58 100644
 --- a/source/ronaldo/88emu/88lib/rom/romloader.cpp
 +++ b/source/ronaldo/88emu/88lib/rom/romloader.cpp
 @@ -4,6 +4,7 @@
@@ -1196,7 +1261,7 @@ index a5b0861..e096da5 100644
  #include <mutex>
  #include <set>
  #include <sstream>
-@@ -29,7 +30,96 @@ namespace emu88Lib
+@@ -29,7 +30,107 @@ namespace emu88Lib
              return {std::move(data), baseLib::filesystem::getFilenameWithoutPath(found->path), model};
          }
      } // namespace
@@ -1236,6 +1301,7 @@ index a5b0861..e096da5 100644
 +        InjectedImages<RomLoader::Sc8820RomImages> g_injectedSc8820;
 +        std::shared_ptr<const RomLoader::Sc88RomImages> g_injectedSc88;
 +        std::mutex g_injectedSc88Mutex;
++        InjectedImages<RomLoader::Cm32pRomImages> g_injectedCm32p;
 +        std::array<InjectedImages<RomLoader::LaRomImages>, 4> g_injectedLa;
 +        InjectedImages<RomLoader::LaRomImages>* injectedLa(const RomDevice _device)
 +        {
@@ -1248,6 +1314,11 @@ index a5b0861..e096da5 100644
 +                default:                 return nullptr;
 +            }
 +        }
++    }
++
++    void RomLoader::setInjectedCm32pRomImages(const Cm32pRomImages* _images)
++    {
++        g_injectedCm32p.set(_images);
 +    }
 +
 +    void RomLoader::setInjectedLaRomImages(const LaModel _model, const LaRomImages* _images)
@@ -1289,12 +1360,17 @@ index a5b0861..e096da5 100644
 +            return true;
 +        if (const auto* la = injectedLa(_device); la && la->isSet())
 +            return true;
++        if (_device == RomDevice::Cm32p && g_injectedCm32p.isSet())
++            return true;
++        // The CM-64 is a CM-32L and a CM-32P: both sets, from the plug-in or from the search paths
++        if (_device == RomDevice::Cm64 && g_injectedCm32p.isSet() && injectedLa(RomDevice::Cm32l)->isSet())
++            return true;
 +        return scan().isComplete(_device);
 +    }
  
      bool RomLoader::isDeviceAvailable(const DeviceModel _model) { return isDeviceAvailable(toRomDevice(_model)); }
  
-@@ -122,6 +212,16 @@ namespace emu88Lib
+@@ -122,6 +223,16 @@ namespace emu88Lib
  
      Sc88ProRomSet RomLoader::findSc88ProRomSet(const RomDevice _device)
      {
@@ -1311,7 +1387,7 @@ index a5b0861..e096da5 100644
          const auto inventory = scan();
          const bool sk88Pro = _device == RomDevice::Sk88Pro;
          if ((_device != RomDevice::Sc88Pro && _device != RomDevice::VeGsPro && _device != RomDevice::Sc880 &&
-@@ -156,6 +256,14 @@ namespace emu88Lib
+@@ -156,6 +267,14 @@ namespace emu88Lib
  
      Sc8850RomSet RomLoader::findSc8850RomSet()
      {
@@ -1326,7 +1402,7 @@ index a5b0861..e096da5 100644
          const auto inventory = scan();
  
          Sc8850RomSet result;
-@@ -170,6 +278,13 @@ namespace emu88Lib
+@@ -170,6 +289,13 @@ namespace emu88Lib
      Sc8850WaveRomSet RomLoader::findSc8850WaveRomSet()
      {
          Sc8850WaveRomSet result;
@@ -1340,7 +1416,24 @@ index a5b0861..e096da5 100644
          const auto inventory = scan();
          if (!inventory.read(result.romA, RomDevice::Sc8850, RomSlot::Wave, 0) ||
              !inventory.read(result.romB, RomDevice::Sc8850, RomSlot::Wave, 1))
-@@ -259,10 +374,17 @@ namespace emu88Lib
+@@ -221,8 +347,15 @@ namespace emu88Lib
+ 
+     Cm32pRomSet RomLoader::findCm32pRomSet()
+     {
+-        const auto inventory = scan();
+         Cm32pRomSet result;
++        if (Cm32pRomImages im; g_injectedCm32p.get(im))
++        {
++            result.program.assign(im.program, im.program + im.programSize);
++            for (size_t i = 0; i < result.waves.size(); ++i)
++                result.waves[i].assign(im.wave[i], im.wave[i] + im.waveSize[i]);
++            return result.isValid() ? result : Cm32pRomSet{};
++        }
++        const auto inventory = scan();
+         if (!inventory.read(result.program, RomDevice::Cm32p, RomSlot::Program))
+             return {};
+         for (uint8_t i = 0; i < result.waves.size(); ++i)
+@@ -259,10 +392,17 @@ namespace emu88Lib
  
      LaRomSet RomLoader::findLaRomSet(const LaModel _model)
      {
@@ -1360,7 +1453,7 @@ index a5b0861..e096da5 100644
              !inventory.read(result.wave, device, RomSlot::Wave) ||
              !inventory.read(result.reverb, device, RomSlot::Reverb))
 diff --git a/source/ronaldo/88emu/88lib/rom/romloader.h b/source/ronaldo/88emu/88lib/rom/romloader.h
-index 84ccd04..9f4e106 100644
+index 84ccd04..0a5e472 100644
 --- a/source/ronaldo/88emu/88lib/rom/romloader.h
 +++ b/source/ronaldo/88emu/88lib/rom/romloader.h
 @@ -1,5 +1,6 @@
@@ -1370,7 +1463,7 @@ index 84ccd04..9f4e106 100644
  #include <string>
  #include <vector>
  
-@@ -146,6 +147,58 @@ namespace emu88Lib
+@@ -146,6 +147,67 @@ namespace emu88Lib
          // For the SK-88Pro the firmware is the image buildSk88ProImage() makes; the SC-880
          // runs its own control ROM on the same waves.
          static Sc88ProRomSet findSc88ProRomSet(RomDevice _device = RomDevice::Sc88Pro);
@@ -1426,6 +1519,15 @@ index 84ccd04..9f4e106 100644
 +            const uint8_t* reverb = nullptr;  size_t reverbSize = 0;
 +        };
 +        static void setInjectedLaRomImages(LaModel _model, const LaRomImages* _images);
++
++        // Nuked SC-55 Poly: the CM-32P's images held by the plug-in (CM-32P and CM-64). Program 64 KiB and
++        // three wave ROMs of 512 KiB, in the registry's canonical form (as findCm32pRomSet returns them).
++        struct Cm32pRomImages
++        {
++            const uint8_t* program = nullptr; size_t programSize = 0;
++            const uint8_t* wave[3] = {nullptr, nullptr, nullptr}; size_t waveSize[3] = {0, 0, 0};
++        };
++        static void setInjectedCm32pRomImages(const Cm32pRomImages* _images);
  
          // SC-8850 uses the SH7016's 64 KiB internal ROM, a 1 MiB CS0
          // executable flash and a 2 MiB CS3 data/tone flash.

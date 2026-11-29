@@ -285,10 +285,17 @@ bool NukedSc55::Init(const clap_plugin* _plugin_instance)
 		// Single-file build: one ROM set per LA device (location 0 = MT-32 old, 1 = MT-32 new,
 		// 2 = CM-32L), each as written by p256_builder.la_blob(): "NKLA1" header, version text,
 		// sizes, then control, wave and reverb. Devices without a set stay unavailable.
+		const uint8_t* cm32p_blob = nullptr; // location 3: the CM-32P set, written by p256_builder.cm32p_blob()
+		size_t cm32p_size         = 0;
 		for (int k = 0; k < g_embedded_rom_count; ++k) {
 			const auto& r = g_embedded_roms[k];
 			const size_t n = static_cast<size_t>(r.end - r.begin);
-			if (r.location >= kLaDevices || n < 40 || std::memcmp(r.begin, "NKLA1\0\0\0", 8) != 0) continue;
+			if (r.location == kLaCm64 && n >= 40 && std::memcmp(r.begin, "NKP32\0\0\0", 8) == 0) {
+				cm32p_blob = r.begin;
+				cm32p_size = n;
+				continue;
+			}
+			if (r.location >= kLaCm64 || n < 40 || std::memcmp(r.begin, "NKLA1\0\0\0", 8) != 0) continue;
 			uint32_t sz[3];
 			std::memcpy(sz, r.begin + 24, sizeof(sz));
 			if (40ull + sz[0] + sz[1] + sz[2] > n) continue;
@@ -300,6 +307,20 @@ bool NukedSc55::Init(const clap_plugin* _plugin_instance)
 			}
 			la_have[r.location] = true;
 			std::memcpy(la_version[r.location], r.begin + 8, 15);
+		}
+		// CM-64 = CM-32L + CM-32P: header "NKP32", version text, sizes of program and three waves, then the images
+		if (cm32p_blob && la_have[2]) {
+			uint32_t sz[4];
+			std::memcpy(sz, cm32p_blob + 24, sizeof(sz));
+			const uint8_t* p = cm32p_blob + 40;
+			if (40ull + sz[0] + sz[1] + sz[2] + sz[3] <= cm32p_size &&
+			    emu88_set_cm32p_rom_images(p, sz[0], p + sz[0], sz[1], p + sz[0] + sz[1], sz[2],
+			                               p + sz[0] + sz[1] + sz[2], sz[3]) == EMU88_RC_OK) {
+				la_have[kLaCm64] = true;
+				std::snprintf(la_version[kLaCm64], sizeof(la_version[kLaCm64]), "%s", la_version[2]);
+			} else {
+				log("88emu: embedded CM-32P ROM set invalid");
+			}
 		}
 		if (!la_have[0] && !la_have[1] && !la_have[2]) {
 			instances.clear();
@@ -342,6 +363,8 @@ bool NukedSc55::Init(const clap_plugin* _plugin_instance)
 			emu88_add_rom_path((base / "SC-88").string().c_str());
 			emu88_add_rom_path((base / "SC-8820").string().c_str());
 			emu88_add_rom_path((base / "MT-32").string().c_str());
+			emu88_add_rom_path((base / "CM-32P").string().c_str()); // the CM-64 needs the CM-32L and CM-32P sets
+			emu88_add_rom_path((base / "CM-64").string().c_str());
 			emu88_add_rom_path(base.string().c_str());
 		}
 #ifdef NUKED_SC55_DEVICE_LA
@@ -636,10 +659,19 @@ bool NukedSc55::Activate(const double requested_sample_rate,
 		last_sample_rate = requested_sample_rate;
 		last_max_frames  = max_frame_count;
 		int dev = std::clamp(la_device.load(), 0, kLaDevices - 1);
-		for (const int d : {dev, 2, 1, 0})
+		for (const int d : {dev, 3, 2, 1, 0})
 			if (la_have[d]) { dev = d; break; }
 		la_device = dev;
 		la_active = dev;
+		// the CM-64 unit has 64 voices (CM-32L + CM-32P): the limit and the router follow the device
+		if (const int per_unit = LaPartialsFor(dev); per_unit != partials_per_instance) {
+			const int units = (max_voices.load() + partials_per_instance - 1) / partials_per_instance; // keeps the number of units
+			partials_per_instance = per_unit;
+			max_voices = std::min(units * per_unit, per_unit * NumInstances());
+		}
+		if (const int pending = la_pending_voices.exchange(-1); pending >= 0) // loaded with a state (device and limit belong together)
+			max_voices = std::clamp(pending, 1, partials_per_instance * NumInstances());
+		router.SetCapacity(partials_per_instance);
 		applied_buttons = 0;
 	}
 #endif
@@ -1224,8 +1256,11 @@ bool NukedSc55::ParseState(const char* buf)
 #endif
 #ifdef NUKED_SC55_DEVICE_LA
 	// device: switched (units booted again) at the next block; without its ROMs the default applies
-	if (const char* m = std::strstr(buf, "dev="); m && m[4] >= '0' && m[4] < '0' + kLaDevices && la_have[m[4] - '0'])
+	if (const char* m = std::strstr(buf, "dev="); m && m[4] >= '0' && m[4] < '0' + kLaDevices && la_have[m[4] - '0']) {
+		// a device change takes the voice limit of the state along: it applies to that device, once Activate() has booted it
+		if (m[4] - '0' != la_active.load()) la_pending_voices = v;
 		la_device = m[4] - '0';
+	}
 #endif
 #else
 	if (const char* m = std::strstr(buf, "gain="); m) // older states: no GAIN = 0 dB

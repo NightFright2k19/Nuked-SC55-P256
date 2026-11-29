@@ -13,7 +13,7 @@
 <img width="918" height="280" alt="sc_8850" src="docs/images/sc8850_panel.png" />
 </p>
 
-Single-file **CLAP** and **VST2** plug-ins (Windows x64; CLAP also native on Linux x64) for the Roland **MT-32 / CM-32L**, **SC-55 (v1.21)**, **SC-55mk2 (v1.01, with Capital Tone Fallback)**, **SC-88**, **SC-88 Pro**, **SC-8820** and **SC-8850**, built on the low-level emulation of [Nuked SC-55](https://github.com/nukeykt/Nuked-SC55) and [88emu](https://github.com/dsp56300/gearmulator). The original modules stop at 32 (MT-32, CM-32L), 24 (SC-55), 28 (SC-55mk2), 64 (SC-88, SC-88 Pro and SC-8820) or 128 (SC-8850) simultaneous voices. These plug-ins run several bit-identical emulator instances side by side and distribute the MIDI notes among them, which raises the limit to **64 voices** (MT-32 / CM-32L), **264 voices** (SC-55), **280 voices** (SC-55mk2), **256 voices** (SC-88, SC-88 Pro, SC-8820 and SC-8850) without changing how a single module sounds.
+Single-file **CLAP** and **VST2** plug-ins (Windows x64; CLAP also native on Linux x64) for the Roland **MT-32 / CM-32L / CM-64**, **SC-55 (v1.21)**, **SC-55mk2 (v1.01, with Capital Tone Fallback)**, **SC-88**, **SC-88 Pro**, **SC-8820** and **SC-8850**, built on the low-level emulation of [Nuked SC-55](https://github.com/nukeykt/Nuked-SC55) and [88emu](https://github.com/dsp56300/gearmulator). The original modules stop at 32 (MT-32, CM-32L), 64 (CM-64), 24 (SC-55), 28 (SC-55mk2), 64 (SC-88, SC-88 Pro and SC-8820) or 128 (SC-8850) simultaneous voices. These plug-ins run several bit-identical emulator instances side by side and distribute the MIDI notes among them, which raises the limit to **64 voices** (MT-32 / CM-32L), **128 voices** (CM-64), **264 voices** (SC-55), **280 voices** (SC-55mk2), **256 voices** (SC-88, SC-88 Pro, SC-8820 and SC-8850) without changing how a single module sounds.
 
 > [!IMPORTANT]
 > The plug-ins aim to preserve an important part of DOS gaming history for all to enjoy. They are only intended for **personal use** (retro gaming, writing music as a hobby) and **research purposes**. **No ROM files are included in this repository.** Plug-ins that contain your ROMs (everything the builder produces) are for **private use only** and must not be shared.
@@ -33,7 +33,7 @@ The plug-ins are made from your own ROM files with the **patcher**; no compiler 
 >
 > **macOS:** the macOS patcher creates **native CLAP plug-in bundles** for its architecture (Apple Silicon or Intel; macOS 11 or newer, no VST2). They have the **same editor panel and SETUP menu** as on Windows (the menu is a native macOS menu); playback on a real Mac is not confirmed yet ([#112](https://github.com/NightFright2k19/Nuked-SC55-P256/issues/112)). Install them into `~/Library/Audio/Plug-Ins/CLAP/`.
 
-Everything for which a complete ROM set is found is built (MT-32 / CM-32L, SC-55 v1.21, SC-55mk2 v1.01, SC-88, SC-88 Pro, SC-8820, SC-8850). The patcher is not signed, so Windows SmartScreen and macOS Gatekeeper warn on the first start; see [Patcher and builder](docs/patcher.md) for how to start it anyway, for its self-update and for the command line options.
+Everything for which a complete ROM set is found is built (MT-32 / CM-32L / CM-64, SC-55 v1.21, SC-55mk2 v1.01, SC-88, SC-88 Pro, SC-8820, SC-8850). The patcher is not signed, so Windows SmartScreen and macOS Gatekeeper warn on the first start; see [Patcher and builder](docs/patcher.md) for how to start it anyway, for its self-update and for the command line options.
 
 > [!NOTE]
 > An original `Nuked-SC55.clap` is **not** needed. The P256 features are separate code and cannot be patched into the original binary. If you prefer to build everything yourself, see [Building from source](docs/building.md).
@@ -44,7 +44,7 @@ Everything for which a complete ROM set is found is built (MT-32 / CM-32L, SC-55
 
 | Display name | File name (`.clap` / `.dll`) |
 | --- | --- |
-| Emu-MT32 (MT-32 / CM-32L) | `Emu-MT32` |
+| Emu-MT32 (MT-32 / CM-32L / CM-64) | `Emu-MT32` |
 | Nuked-SC55 v1.21 | `Nuked-SC55_v121` |
 | Nuked-SC55 MkII | `Nuked-SC55_MkII` |
 | Emu-SC88 | `Emu-SC88` |
@@ -66,7 +66,7 @@ Every plug-in has an editor panel (918 x 280 px) in the style of its hardware mo
 - **Send Reset:** sends an MT-32, GM, GS (or GM2) reset to the module. On the SC-8820, **XG** turns on an [XG mode](docs/models.md#xg-mode-sc-8820) that translates Yamaha XG files; on the SC-88 Pro it sends the XG System On, which switches the firmware to its own [XG fallback mode](docs/models.md#xg-fallback-mode-sc-88-pro).
 - **All notes off:** stops all sounding notes.
 - **Tone map** (SC-88, SC-88 Pro, SC-8820, SC-8850): chooses the instrument map for all parts. **System Mode** (SC-88, SC-88 Pro): Mode 1 or Mode 2.
-- **Device** (MT-32 / CM-32L): switches between MT-32 (old), MT-32 (new) and CM-32L.
+- **Device** (MT-32 / CM-32L / CM-64): switches between MT-32 (old), MT-32 (new), CM-32L and CM-64 (the default, when the CM-32L and CM-32P ROMs are there).
 - **Prevw Note** and **Interface Style:** note of the PREVIEW button (SC-88 Pro, SC-8820, SC-8850); panel style SC-8820 or SC-D70 (SC-8820).
 
 All choices are stored in the project by your host. The full table of entries is in [Panels, controls and the SETUP menu](docs/panels.md#setup-menu).

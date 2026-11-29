@@ -5,8 +5,9 @@
 // (918x280; --base = lamps off, --all-on = every lamp lit, --glass = the glass over the MT-32's LCD).
 // The panel follows the device the units run as (SETUP menu "Device"): the MT-32 panel for both
 // MT-32 boards ("v2" after the name for the new one: a small patch over the name), the CM-32L panel for
-// the CM-32L. A left click on the name switches the device: CM-32L -> MT-32 (old) -> MT-32 (new) ->
-// CM-32L (issue #79; devices without ROMs are skipped).
+// the CM-32L, the CM-32L panel with its own name and a (decorative) MEMORY CARD slot for the CM-64 (issue #150).
+// A left click on the name switches the device: CM-64 -> MT-32 (old) -> MT-32 (new) -> CM-32L -> CM-64
+// (issue #79; devices without ROMs are skipped).
 //
 // MT-32: the 20-character LCD shows unit 0's display in square dots (a lit dot also lights the gaps
 // to its neighbours, as make_la_panel.py draws it); the glass is laid over the characters.
@@ -24,6 +25,10 @@ extern "C" const unsigned char nk_panelcm32l_b[] asm("nk_panelcm32l_b");
 extern "C" const unsigned char nk_panelcm32l_e[] asm("nk_panelcm32l_e");
 extern "C" const unsigned char nk_litcm32l_b[] asm("nk_litcm32l_b");
 extern "C" const unsigned char nk_litcm32l_e[] asm("nk_litcm32l_e");
+extern "C" const unsigned char nk_panelcm64_b[] asm("nk_panelcm64_b");
+extern "C" const unsigned char nk_panelcm64_e[] asm("nk_panelcm64_e");
+extern "C" const unsigned char nk_litcm64_b[] asm("nk_litcm64_b");
+extern "C" const unsigned char nk_litcm64_e[] asm("nk_litcm64_e");
 extern "C" const unsigned char nk_glassmt32_b[] asm("nk_glassmt32_b");
 extern "C" const unsigned char nk_glassmt32_e[] asm("nk_glassmt32_e");
 extern "C" const unsigned char nk_namemt32v2_b[] asm("nk_namemt32v2_b");
@@ -64,7 +69,7 @@ constexpr DWORD ELA_MIN_HOLD_MS = 120;   // a short click still reaches the swit
 constexpr int ELA_SELECT_PX     = 1;     // right-drag: pixels per SELECT detent (256 px = the knob's travel)
 constexpr int ELA_HIT_KNOB = 1, ELA_HIT_SETUP = 2, ELA_HIT_NAME = 3, ELA_HIT_SW = 100; // + switch index
 
-HDC g_bg_la[2] = {}, g_lit_la[2] = {}, g_glass_la = nullptr, g_name_v2 = nullptr; // kept for the process
+HDC g_bg_la[3] = {}, g_lit_la[3] = {}, g_glass_la = nullptr, g_name_v2 = nullptr; // kept for the process
 HDC g_dots_la = nullptr;                                      // lit LCD dots (premultiplied BGRA, LCD rectangle)
 uint32_t* g_dots_bits = nullptr;
 
@@ -93,7 +98,15 @@ int PanelLa(const Editor& e)
 {
     int d = e.plugin->LaActive();
     if (d < 0) d = e.plugin->la_device.load();
-    return d == 2 ? 1 : 0;
+    return d >= 2 ? 1 : 0; // geometry: the CM-64 has the CM-32L's front (plus the card slot, drawn in its panel)
+}
+
+// The CM-64 runs: its own background and lamp art (issue #150)
+bool Cm64La(const Editor& e)
+{
+    int d = e.plugin->LaActive();
+    if (d < 0) d = e.plugin->la_device.load();
+    return d == NukedSc55::kLaCm64;
 }
 
 // The MT-32 (new) runs: "v2" after the name
@@ -104,10 +117,10 @@ bool V2La(const Editor& e)
     return d == 1;
 }
 
-// Click on the name: the next device with ROMs, CM-32L -> MT-32 (old) -> MT-32 (new) -> CM-32L
+// Click on the name: the next device with ROMs, CM-64 -> MT-32 (old) -> MT-32 (new) -> CM-32L -> CM-64
 void NextLaDevice(NukedSc55& p)
 {
-    static constexpr int next[NukedSc55::kLaDevices] = {1, 2, 0};
+    static constexpr int next[NukedSc55::kLaDevices] = {1, 2, 3, 0};
     int d = std::clamp(p.la_device.load(), 0, NukedSc55::kLaDevices - 1);
     for (int i = 0; i < NukedSc55::kLaDevices; ++i) {
         d = next[d];
@@ -146,17 +159,20 @@ void DrawMt32(Editor& e, HDC dc)
         g_bg_la[1]  = DibLa(nk_panelcm32l_b, nk_panelcm32l_e, Width, Height);
         g_lit_la[0] = DibLa(nk_litmt32_b, nk_litmt32_e, Width, Height);
         g_lit_la[1] = DibLa(nk_litcm32l_b, nk_litcm32l_e, Width, Height);
+        g_bg_la[2]  = DibLa(nk_panelcm64_b, nk_panelcm64_e, Width, Height);
+        g_lit_la[2] = DibLa(nk_litcm64_b, nk_litcm64_e, Width, Height);
         g_glass_la  = DibLa(nk_glassmt32_b, nk_glassmt32_e, ELA_LX1 - ELA_LX0, ELA_LY1 - ELA_LY0);
         g_name_v2   = DibLa(nk_namemt32v2_b, nk_namemt32v2_e, ELA_NAME.right - ELA_NAME.left, ELA_NAME.bottom - ELA_NAME.top);
         g_dots_la   = DibLa(nk_glassmt32_b, nk_glassmt32_b, ELA_LX1 - ELA_LX0, ELA_LY1 - ELA_LY0, &g_dots_bits);
     }
-    BitBlt(dc, 0, 0, Width, Height, g_bg_la[k], 0, 0, SRCCOPY);
+    const int img = Cm64La(e) ? 2 : k; // background / lamp art
+    BitBlt(dc, 0, 0, Width, Height, g_bg_la[img], 0, 0, SRCCOPY);
     if (k == 0 && V2La(e))
         BitBlt(dc, ELA_NAME.left, ELA_NAME.top, ELA_NAME.right - ELA_NAME.left, ELA_NAME.bottom - ELA_NAME.top, g_name_v2, 0, 0, SRCCOPY);
 
     const uint32_t leds = p.PanelLeds();
-    if (leds & 1u) LitLa(dc, k, ELA_LAMP_MIDI[k]);
-    if (k == 1) LitLa(dc, 1, ELA_LAMP_POWER);
+    if (leds & 1u) LitLa(dc, img, ELA_LAMP_MIDI[k]);
+    if (k == 1) LitLa(dc, img, ELA_LAMP_POWER);
 
     if (k == 0) {
         // LCD: unit 0's dots (kept while the units are booted again; firmware-defined characters such as the

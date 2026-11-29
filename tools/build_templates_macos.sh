@@ -63,7 +63,7 @@ NK_SLOT_CAP=3772416 build "Nuked-SC55_MkII" "Nuked-SC55 MkII" 5 0x5335504D 0 "SC
 . "$R/tools/winbuild/build8850.sh"; NK_SLOT_CAP=36765696 build8850
 . "$R/tools/winbuild/build88o.sh";  NK_SLOT_CAP=8912896 build88o
 . "$R/tools/winbuild/build8820.sh"; NK_SLOT_CAP=27394048 build8820
-. "$R/tools/winbuild/buildmt32.sh"; NK_SLOT_CAP=2621440 buildmt32
+. "$R/tools/winbuild/buildmt32.sh"; NK_SLOT_CAP=4259840 buildmt32
 
 n=$(ls out_tpl/*.dylib 2>/dev/null | wc -l | tr -d ' ')
 [ "$n" = 7 ] || { echo "only $n of 7 plug-ins were built" >&2; ls -la out_tpl >&2 || true; exit 1; }
