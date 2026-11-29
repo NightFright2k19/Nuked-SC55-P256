@@ -3,6 +3,7 @@
 <p align="center">
 <img width="918" height="280" alt="mt32" src="docs/images/mt32_panel.png" />
 <img width="918" height="280" alt="cm32l" src="docs/images/cm32l_panel.png" />
+<img width="918" height="280" alt="cm64" src="https://github.com/user-attachments/assets/d3df1ee4-4d14-45ad-bdd6-0ea22afdeaab" />
 <img width="918" height="280" alt="sc55" src="https://github.com/user-attachments/assets/b166fa58-a380-4987-9cbe-c36dcb0e3541" />
 <img width="918" height="280" alt="sc55_mk2" src="https://github.com/user-attachments/assets/2ad02a8b-aef4-44f3-b5ed-8b1a7bf05e6b" />
 <img width="918" height="280" alt="sc_88" src="docs/images/sc88_panel.png" />
