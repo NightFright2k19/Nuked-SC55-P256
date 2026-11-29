@@ -11,6 +11,7 @@ What changed in each [Autobuild](https://github.com/NightFright2k19/Nuked-SC55-P
 - **Panel:** the CM-32L front with the name "Emu-CM64", "LA / PCM SOUND MODULE" and a MEMORY CARD slot, which is decorative (the slot of the PCM half takes no card in the plug-in).
 - **ROMs:** needs the CM-32L set and the CM-32P set (program ROM 1.00, 64 KiB, and the three wave ROMs R15179970, R15179971, R15179972 of 512 KiB each, see [ROMs](roms.md)). The builder puts the CM-32P set into slot 3 of the plug-in (about 1.6 MB more); a template made before this release has no room for it and is built without the CM-64.
 - **Gearmulator update to `70a8632`** (CM-64 and CM-32P boards, `88emu-nuked-poly.patch` adapted): new `emu88_set_cm32p_rom_images` (the CM-32P set from memory, used by the CM-32P and the CM-64 board), the voice counter, MIDI input backlog and `emu88_set_midi_in_rate` also cover the CM-32P and CM-64 boards.
+- The Windows and Linux templates of the five 88emu plug-ins (Emu-MT32, Emu-SC88, Emu-SC88 Pro, Emu-SC8820, Emu-SC8850) are rebuilt on the new Gearmulator state; the Nuked SC-55 templates are unchanged. The macOS templates are rebuilt by the macOS workflow. All five Linux plug-ins load, play and save their state (clapcheck with the ROMs).
 - The Multi plug-in (`Emu-SC Multi`, branch `dev/multi-plugin`) gets the CM-64 in a separate change.
 
 ## r86: SETUP menu: all max. polyphony entries work again (2026-11-26)
