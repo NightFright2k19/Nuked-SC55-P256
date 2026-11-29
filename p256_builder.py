@@ -675,10 +675,11 @@ MULTI_INI = """; Emu-SC_Multi.ini - optional settings of the Emu-SC Multi plug-i
 ; Keep this file next to Emu-SC_Multi.clap / Emu-SC_Multi.dll. It is only read, never written.
 ; A state saved by the host (project, preset) wins over this file.
 ; All lines below are examples with the default values: remove the ';' in front of a line to use it.
-; A [section] (mt32_1, mt32_2, cm32l, sc55, sc88, sc88xx) applies only to that model.
+; A [section] (mt32_1, mt32_2, cm32l or cm64, sc55, sc88, sc88xx) applies only to that model.
+; cm32l and cm64 are the same entry: it runs as the CM-64 when the CM-32L and CM-32P ROMs are both there, else as the CM-32L.
 
 ; Start model
-; Options: mt32_1, mt32_2, cm32l, sc55, sc88, sc88xx
+; Options: mt32_1, mt32_2, cm32l (= cm64), sc55, sc88, sc88xx
 ; Default: the highest model for which ROMs are available (without ROMs for the chosen one too)
 ;model = sc88xx
 
@@ -692,7 +693,7 @@ MULTI_INI = """; Emu-SC_Multi.ini - optional settings of the Emu-SC Multi plug-i
 ; Range: -12 to +12 (Default: 0)
 ;gain = 0
 
-; Tone map (the sound set the parts use); not for MT-32, CM-32L and SC-55
+; Tone map (the sound set the parts use); not for MT-32, CM-32L / CM-64 and SC-55
 ; SC-88:     0 = SC-55, 1 = SC-88 (default)
 ; SC-88 Pro: 0 = SC-55, 1 = SC-88, 2 = SC-88 Pro (default)
 ; SC-8820:   0 = SC-55, 1 = SC-88, 2 = SC-88 Pro, 3 = SC-8820 (default)

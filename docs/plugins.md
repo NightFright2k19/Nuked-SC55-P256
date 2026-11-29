@@ -66,7 +66,7 @@ All of these are optional.
 
 ```ini
 ; Emu-SC_Multi.ini ('#' also starts a comment)
-model = sc55      ; start model: mt32_1, mt32_2, cm32l, sc55, sc88, sc88xx
+model = sc55      ; start model: mt32_1, mt32_2, cm32l (= cm64), sc55, sc88, sc88xx
 units = 2         ; maximum number of active units (clamped to what the model allows)
 gain = -2.5       ; GAIN in dB (-12 ... +12, decimal point)
 map = 2           ; tone map number as in the state (SC-88: 0..1, SC-88 Pro: 0..2, SC-8850 / SC-8820: 0..3)
@@ -81,6 +81,7 @@ units = 2
   | Entry | Voices per unit | `units` | Voices at the maximum | Default (no `units`) |
   | --- | --- | --- | --- | --- |
   | `mt32_1`, `mt32_2`, `cm32l` | 32 | 1 to 2 | 32 to 64 | 1 unit (32 voices, like the device) |
+  | `cm32l` / `cm64` as CM-64 (CM-32L and CM-32P ROMs) | 64 | 1 to 2 | 64 to 128 | 1 unit (64 voices, like the device) |
   | `sc55` (v1.21) | 24 | 1 to 11 | 24 to 264 | all (11) |
   | `sc55` (only mkII ROMs) | 28 | 1 to 10 | 28 to 280 | all (10) |
   | `sc88` (SC-88 Pro, else SC-88) | 64 | 1 to 4 | 64 to 256 | all (4) |
@@ -88,6 +89,7 @@ units = 2
   | `sc88xx` as SC-8820 (only without SC-8850 ROMs) | 64 | 1 to 4 | 64 to 256 | all (4) |
 
   Higher values are limited to the maximum. There is deliberately no `voices` key.
+- **`cm64`** is another name for the `cm32l` entry (as a start model and as a `[cm64]` section; the state key stays `cm32l`): the entry runs as the CM-64 when the CM-32L and CM-32P ROMs are both there, otherwise as the CM-32L. A `[cm32l]` and a `[cm64]` section are the same section.
 - Keys and model names are case-insensitive. Invalid values, unknown keys and sections are ignored (and logged); `map` is ignored by models without a tone map. There is deliberately no environment variable for the model; `NUKED_SC55_POLY_VOICES` (see above) still sets the polyphony target at load time.
 
 Build-time options (CMake cache variable or compiler define):
