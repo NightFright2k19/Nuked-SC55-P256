@@ -24,7 +24,8 @@ LX0, LY0, LX1, LY1 = 190, 100, 418, 140
 CELL_X0, CELL_W = 4, 11          # 20 cells at whole pixels (issue #79)
 INK_LCD = (236, 254, 8)        # lit dots: bright yellow green, as on the device (issue #79)
 UNLIT_LCD = (166, 206, 16)     # unlit dots, clearly visible on the green background
-cm32l = '--cm32l' in sys.argv
+cm64 = '--cm64' in sys.argv                  # the CM-64: the CM-32L front with its own name and the PCM card slot (issue #150)
+cm32l = '--cm32l' in sys.argv or cm64
 v2 = '--v2' in sys.argv and not cm32l
 
 
@@ -120,7 +121,9 @@ SQ = {"C": [[(4, 0), (0, 0), (0, 5), (4, 5)]], "M": [[(0, 5), (0, 0), (4, 0), (4
       "A": [[(0, 5), (0, 0), (4, 0), (4, 5)], [(0, 2.6), (4, 2.6)]], "S": [[(4, 0), (0, 0), (0, 2.5), (4, 2.5), (4, 5), (0, 5)]],
       "O": [[(2, 0), (4, 0), (4, 5), (0, 5), (0, 0), (2, 0)]], "U": [[(0, 0), (0, 5), (4, 5), (4, 0)]],
       "N": [[(0, 5), (0, 0), (4, 0), (4, 5)]], "D": [[(2, 0), (3, 0), (4, 1), (4, 4), (3, 5), (0, 5), (0, 0), (2, 0)]],
-      "E": [[(4, 0), (0, 0), (0, 5), (4, 5)], [(0, 2.5), (3.2, 2.5)]], " ": []}
+      "E": [[(4, 0), (0, 0), (0, 5), (4, 5)], [(0, 2.5), (3.2, 2.5)]], " ": [],
+      "6": [[(4, 0), (0, 0), (0, 5), (4, 5), (4, 2.5), (0, 2.5)]], "4": [[(0, 0), (0, 2.5), (4, 2.5)], [(4, 0), (4, 5)]],
+      "P": [[(0, 5), (0, 0), (4, 0), (4, 2.5), (0, 2.5)]], "/": [[(0.6, 5), (3.4, 0)]]}
 
 
 def squared(d, x, y, text, h, sw, fill, width=None):
@@ -198,10 +201,10 @@ def build():
     vd.rectangle((X(VX0 + 8), X(138 + VY), X(VX1 - 8), X(156 + VY)), fill=(20, 20, 22))
     if example:
         vctr((VX0 + 2, 44 + VY, VX1 - 2, 92 + VY), "012", F(34, "-Bold"), (255, 150, 30))
-        vctr((VX0 + 2, 92 + VY, VX1 - 2, 106 + VY), "of 32", F(10), (200, 200, 200))
+        vctr((VX0 + 2, 92 + VY, VX1 - 2, 106 + VY), "of 64" if cm64 else "of 32", F(10), (200, 200, 200))
         for i in range(32):
             x = X(VX0 + 8 + i * 3.9); vd.rectangle((x, X(112 + VY), x + X(2.6), X(124 + VY)), fill=(255, 150, 30) if i < 12 else (70, 45, 20))
-        vctr((VX0 + 8, 138 + VY, VX1 - 8, 156 + VY), "UNITS 1/1", F(10, "-Bold"), (255, 150, 30))
+        vctr((VX0 + 8, 138 + VY, VX1 - 8, 156 + VY), "UNITS 1/2" if cm64 else "UNITS 1/1", F(10, "-Bold"), (255, 150, 30))
     VB = (X(VX0 - 6), X(14 + VY), X(VX1 + 6), X(FRONT - 22 + VY)); vcx, vcy = (VB[0] + VB[2]) / 2, (VB[1] + VB[3]) / 2
     part = vl.crop(VB); part = part.resize((int(part.size[0] * VSCALE), int(part.size[1] * VSCALE)), Image.LANCZOS)
     im.paste(part, (int(vcx - part.size[0] / 2), int(vcy - part.size[1] / 2)), part)
@@ -211,7 +214,7 @@ def build():
     # name (bottom left; issue #79: lower, its letters stand on y = LOGO_BASE; a click switches the device)
     x = X(40)
     for t, f, c in [("Emu-", ImageFont.truetype(DJ + "-Oblique.ttf", X(30)), (150, 150, 150)),
-                    ("CM32L" if cm32l else "MT32", F(36, "-Bold"), (170, 170, 170))] + ([(" v2", F(30, "-Bold"), (255, 150, 30))] if v2 else []):
+                    ("CM64" if cm64 else "CM32L" if cm32l else "MT32", F(36, "-Bold"), (170, 170, 170))] + ([(" v2", F(30, "-Bold"), (255, 150, 30))] if v2 else []):
         d.text((x, X(LOGO_BASE) - d.textbbox((0, 0), "E", font=f)[3]), t, font=f, fill=c)
         x += d.textlength(t, font=f)
     if not cm32l:
@@ -297,8 +300,8 @@ def build():
         # logo: "Emu" where the maker's name is, "CM-32L" and "LA SOUND MODULE" in the device's squared lettering
         gray = (74, 80, 82)
         fe = F(25); d.text((X(192), X(100) - d.textbbox((0, 0), "E", font=fe)[1]), "Emu", font=fe, fill=gray, stroke_width=X(0.3), stroke_fill=gray)
-        w = squared(d, 266, 100, "CM-32L", 20, 3.3, gray)
-        squared(d, 267, 126, "LA SOUND MODULE", 6.2, 1.15, gray, width=w - 2)
+        w = squared(d, 266, 100, "CM-64" if cm64 else "CM-32L", 20, 3.3, gray)
+        squared(d, 267, 126, "LA / PCM SOUND MODULE" if cm64 else "LA SOUND MODULE", 6.2, 1.15, gray, width=w - 2)
         # knob in its recess
         cx, cy, r = 470, 116, 30
         tl, tr = cx - r - 8, cx + r + 8                         # the face reaches down into the strip (U-shaped notch)
@@ -331,6 +334,10 @@ def build():
                 for k in range(4, 0, -1): d.rectangle((X(lx - 1.5 - k), X(GY0 + 3 - k), X(lx + 1.5 + k), X(GY1 - 3 + k)), fill=lerp(RIB_D, c, 0.10 * (5 - k)))
             d.rectangle((X(lx - 2), X(GY0 + 2), X(lx + 2), X(GY1 - 2)), fill=c if on else dim, outline=(110, 102, 80), width=X(0.6))
             slanted(t, lx - 3, GY0 - 4, F(7.5), gray)
+        if cm64:    # PCM card slot (decorative, as on the CM-32P / CM-64): dark slit in the ribbed strip, label at 45 deg
+            d.rectangle((X(560), X(GY0 + 3), X(640), X(GY1 - 3)), fill=(150, 144, 118))
+            d.rectangle((X(561), X(GY0 + 4), X(639), X(GY1 - 4)), fill=(58, 58, 56), outline=(112, 106, 84), width=X(0.6))
+            slanted("MEMORY CARD", 563, GY0 - 4, F(7.5), gray)
         # power switch: dark grey block standing out of the strip, shadow below and to the right
         d.rectangle((X(781), X(GY0 + 3), X(830), X(GY1 + 1)), fill=(120, 112, 88))
         d.rounded_rectangle((X(778), X(GY0 + 1), X(826), X(GY1 - 1)), X(1.2), fill=(108, 110, 108), outline=(70, 72, 72), width=X(0.8))
