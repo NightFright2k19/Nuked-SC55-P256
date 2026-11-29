@@ -196,20 +196,31 @@ private:
 	bool entry_keep_saved = false;       // a state was loaded: the switch keeps entry_state of the running model
 	mutable std::mutex entry_mx;         // entry_state and the switch (audio thread) vs. state save / load (main thread)
 	void ScanEntries();
-	// Emu-SC_Multi.ini next to the plug-in file (issue #142, read only, never written): start model and the start values of
-	// each model (units, map, gain). A saved state wins; an entry without saved settings takes the INI values.
+	void SetEntry(int entry);            // model, device and its defaults (units stopped)
+	void SwitchEntry();                  // audio thread: entry_request -> entry_active
+#endif
+	// <plug-in file name>.ini next to the plug-in file (issues #142 and #155, read only, never written): the start values
+	// of the plug-in (units, gain, map where the model has tone maps). A state saved by the host wins: Init() applies the
+	// INI, a state loaded afterwards replaces the values. Sections [<key>] and the start model exist only where the plug-in
+	// holds several models or devices: the multi plug-in ("model=", model entries) and the MT-32 plug-in ("device=", its
+	// four devices).
 	struct IniValues {
 		int units = -1, map = -1;
 		float gain = 0.0f;
 		bool has_gain = false;
 	};
-	int ini_model = -1;                                   // "model=" (entry index), -1 = not set
-	std::array<IniValues, kNumEntries> ini_entry;         // per model (a section [<key>] over the general values)
-	void ReadIni();
-	void ApplyIni(int entry);                             // the running model takes its INI values
-	void SetEntry(int entry);            // model, device and its defaults (units stopped)
-	void SwitchEntry();                  // audio thread: entry_request -> entry_active
+#if defined(NUKED_SC55_MULTI)
+	static constexpr int kIniSections = kNumEntries;      // mt32_1, mt32_2, cm32l (= cm64), sc55, sc88, sc88xx
+#elif defined(NUKED_SC55_DEVICE_LA)
+	static constexpr int kIniSections = 4;                // the MT-32 plug-in's devices: mt32_1, mt32_2, cm32l, cm64
+#else
+	static constexpr int kIniSections = 1;                // no sections: the general values only
 #endif
+	int ini_model = -1;                                   // "model=" / "device=" (entry / device index), -1 = not set
+	std::array<IniValues, kIniSections> ini_entry;        // per section (its own values over the general ones)
+	int IniSection(const std::string& name) const;        // section / model name -> index, -1 = unknown
+	void ReadIni();
+	void ApplyIni(int section);                           // the running model takes the INI values of its section
 #ifdef NUKED_SC55_EMBED_ROMS
 	// ROM images of the current 88emu device, locations 0..4 (multi build: from the model's set)
 	void EmbeddedImages(const uint8_t* rp[5], size_t rn[5]) const;

@@ -60,9 +60,27 @@ All of these are optional.
 | `NUKED_SC55_NO_BGBOOT=1` | test switch (88emu models): all units boot inside the activation, also on machines with fewer cores than units (the default there is the background boot) |
 | `NUKED_SC55_NO_DISPPACE=1` | test switch: display SysEx to all units, unpaced (old behaviour) |
 
-### Configuration file of the multi plug-in (issue #142, development branch)
+### Configuration file of the plug-ins (issues #142 and #155, development branch)
 
-**Emu-SC Multi** (and only it) reads an optional text file **`Emu-SC_Multi.ini`** next to the plug-in file (the plug-in file's name with `.ini`, so a renamed copy reads its own file). It is only read, never written, and meant for hosts and drivers without a plug-in window (games with CLAP / VST2 MIDI drivers such as Woof! or DOSBox Staging setups): it chooses the start model and the start values of each model. The patcher can write a template of the file (all lines commented out, with the defaults and the ranges) next to the plug-ins, see [The patcher](patcher.md#the-patcher).
+Every plug-in reads an optional text file next to the plug-in file: the plug-in file's name with `.ini` (`Nuked-SC55_v121.ini`, `Emu-SC88_Pro.ini`, `Emu-MT32.ini`, `Emu-SC_Multi.ini`, ...; a renamed copy reads its own file). It is only read, never written, and meant for hosts and drivers without a plug-in window (games with CLAP / VST2 MIDI drivers such as Woof! or DOSBox Staging setups): it sets the start values of the plug-in. Without the file nothing changes. The patcher can write a template of the file for each plug-in it builds (all lines commented out, with the defaults and the ranges of that plug-in), see [The patcher](patcher.md#the-patcher). On macOS the file sits next to the `.clap` bundle (`Emu-SC88.clap` -> `Emu-SC88.ini`); the templates written on Linux and macOS name only the `.clap` file.
+
+**Single-model plug-ins** (issue #155) take the same keys as the multi plug-in below, without `model` and sections; the MT-32 plug-in has `device` (start device) and a section per device:
+
+| Plug-in | Keys | `units` (voices per unit, default) | `map` |
+| --- | --- | --- | --- |
+| Nuked-SC55 v1.21 | `units`, `gain` | 1 to 11 (24 voices, all) | none |
+| Nuked-SC55 MkII | `units`, `gain` | 1 to 10 (28 voices, all) | none |
+| Emu-SC88 | `units`, `gain`, `map` | 1 to 4 (64 voices, all) | 0 = SC-55, 1 = SC-88 (default) |
+| Emu-SC88 Pro | `units`, `gain`, `map` | 1 to 4 (64 voices, all) | 0 = SC-55, 1 = SC-88, 2 = SC-88 Pro (default) |
+| Emu-SC8820 | `units`, `gain`, `map` | 1 to 4 (64 voices, all) | 0 = SC-55, 1 = SC-88, 2 = SC-88 Pro, 3 = SC-8820 (default) |
+| Emu-SC8850 | `units`, `gain`, `map` | 1 to 2 (128 voices, all) | 0 = SC-55, 1 = SC-88, 2 = SC-88 Pro, 3 = SC-8850 (default) |
+| Emu-MT32 | `device`, `units`, `gain`, sections | 1 to 2 (32 voices, CM-64: 64; 1 unit) | none |
+
+- **Emu-MT32:** `device` is the start device (`mt32_1` = MT-32 old board 1.x, `mt32_2` = MT-32 new board 2.x, `cm32l`, `cm64`; default as without the file: the CM-64, without its ROMs the CM-32L, then MT-32 (new), then MT-32 (old); a device without ROMs is ignored). A section `[mt32_1]`, `[mt32_2]`, `[cm32l]` or `[cm64]` holds `units` and `gain` for that device and wins over the general lines; it applies when the plug-in starts with that device. A device switch in SETUP (or with a click on the name) keeps the current values, as before. Unlike the multi plug-in, `cm32l` and `cm64` are two devices here.
+- **Order:** a state saved by the host wins: the plug-in applies the INI when it is created, and a state the host loads afterwards (project, preset) replaces the values. A state of an older version without `map=` leaves the INI's tone map in place.
+- `map` and sections are ignored (and logged) where the plug-in has none.
+
+**Emu-SC Multi** reads **`Emu-SC_Multi.ini`**: it chooses the start model and the start values of each model.
 
 ```ini
 ; Emu-SC_Multi.ini ('#' also starts a comment)
