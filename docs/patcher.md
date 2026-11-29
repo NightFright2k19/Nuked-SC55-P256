@@ -52,7 +52,7 @@ Nuked SC-55 / Emu SC-88 / SC-8820 / SC-8850 / MT-32 P256 - Plugin Builder
 ```
 
 - **Detection:** `roms` is searched recursively (symbolic links and junctions are followed, with loop protection); each file is identified by SHA-256, so names do not matter. Unknown files are skipped.
-- **Per model:** a plug-in is built when its set is complete. An incomplete set is reported with the missing parts. MT-32 / CM-32L: built when at least one device set is complete, with all complete device sets in one plug-in.
+- **Per model:** a plug-in is built when its set is complete. An incomplete set is reported with the missing parts. MT-32 / CM-32L / CM-64: built when at least one device set is complete, with all complete device sets in one plug-in (the CM-64 needs the CM-32L set and the CM-32P set).
 - **Result:** `output/CLAP/<name>.clap` and `output/VST2/<name>.dll` per model (identical files).
 - **Exit code:** 0 if something was built, 2 if nothing was built, 1 if `roms` is missing.
 

@@ -124,6 +124,15 @@ for _sha, _role in (
     ("a4e146bfad60bdb47738b8b53292d16c612ef8edcfe710ee40ca69618421bd82", "R15179917"),   # reverb, new MT-32 + CM-32L
 ):
     KNOWN[_sha] = ("la", _role)
+# CM-32P (the PCM half of the CM-64, issue #150): program 64 KiB and the three wave ROMs R15179970 / 71 / 72
+for _sha, _role in (
+    ("0e65ff79230b314ceb13688060ff6ae27db8c78e2674db277ecd9c7c9724db21", "cm32p program"),  # 1.00
+    ("51eaac7ced70519d7f7c3461872c17614aa6dfdc88e7ab5a31ab488a6a1d449a", "cm32p wave0"),    # R15179970
+    ("6072c44916bfd68eeacb5f7a2ea0e5f7d7e33ee2c4326c563c3bf55af9f03c73", "cm32p wave1"),    # R15179971
+    ("3e5f6cc5ae5a18e69fac7170f30ef11b84280ece454c83b93d63b948fff9ac59", "cm32p wave2"),    # R15179972
+    ("858cec49e1ccbc7e032480b6d04604cd2211635c10b9dee7c4a0af75e63796a0", "cm32p lcd"),      # LCD character ROM, not needed
+):
+    KNOWN[_sha] = ("la", _role)
 # ROMs known only by MD5 (from 88emu's ROM registry): the earlier reconstruction of the SC-8820 CPU ROM
 KNOWN_MD5 = {
     "b03dc0c554fae77bb1782da4ccfadfbd": ("8820", "internal"),
@@ -136,7 +145,8 @@ CTF_PATCH = "eNrl2HdPU1EYx/Fve2kLChVliowCRcsGLYoVKSEOXNHg3nvHhMS9qyYm7r0XKu4VY4y
 # Models: template, display name, (ROM slot in plugin, role)
 MODELS = [
     # MT-32 / CM-32L: one ROM set per device (slot 0 = MT-32 old, 1 = MT-32 new, 2 = CM-32L), see la_sets()
-    ("la", "Emu-MT32", "MT-32 / CM-32L", [(0, "MT-32 old"), (1, "MT-32 new"), (2, "CM-32L")]),
+    # slot 3 = CM-64 (CM-32P set; the CM-64 also needs the CM-32L set of slot 2), issue #150
+    ("la", "Emu-MT32", "MT-32 / CM-32L / CM-64", [(0, "MT-32 old"), (1, "MT-32 new"), (2, "CM-32L"), (3, "CM-64")]),
     ("v121", "Nuked-SC55_v121", "SC-55 v1.21", [(0, "rom1"), (1, "rom2"), (3, "wave1"), (4, "wave2"), (5, "wave3")]),
     ("mk2", "Nuked-SC55_MkII", "SC-55mk2 v1.01 (CTF)", [(0, "rom1"), (1, "rom2"), (2, "rom_sm"), (3, "wave1"), (4, "wave2")]),
     ("88", "Emu-SC88", "SC-88", [(0, "control"), (1, "wave0"), (2, "wave1"), (3, "wave2"), (4, "wave3")]),
@@ -151,6 +161,8 @@ LA_FIRMWARE = {
     "CM-32L": ["cm32l 1.02", "cm32l 1.00"],
 }
 LA_MAGIC = b"NKLA1\0\0\0"
+CM32P_MAGIC = b"NKP32\0\0\0"
+CM32P_PARTS = ("cm32p program", "cm32p wave0", "cm32p wave1", "cm32p wave2")
 
 
 def apply_ctf(rom2: bytes) -> bytes:
@@ -224,6 +236,14 @@ def lenient_output():
             stream.reconfigure(errors="replace")
 
 
+def template_capacity(template: bytes) -> int:
+    """Size of the reserved ROM area of a template (0 if it cannot be located)."""
+    pos = template.find(MAGIC)
+    if pos < 0 or len(template) < pos + 240:
+        return 0
+    return struct.unpack_from("<4I", template, pos + 32)[1]
+
+
 def fill_template(template: bytes, entries, name: str) -> bytes:
     pos = template.find(MAGIC)
     if pos < 0 or template.find(MAGIC, pos + 1) >= 0:
@@ -285,7 +305,28 @@ def la_sets(found):
         else:
             missing += [f"{role} {what}" for what, ok in (("control", control), ("wave", wave), ("reverb", reverb))
                         if not ok]
+    # CM-64: the CM-32L set plus the CM-32P (program + three waves); stored as (version, [the four CM-32P files])
+    if all(("la", n) in found for n in CM32P_PARTS):
+        if "CM-32L" in sets:
+            sets["CM-64"] = (sets["CM-32L"][0], [found[("la", n)] for n in CM32P_PARTS])
+        else:
+            missing.append("CM-64 needs the CM-32L set")
+    elif any(("la", n) in found for n in CM32P_PARTS):
+        missing += [f"CM-64 {n}" for n in CM32P_PARTS if ("la", n) not in found]
     return sets, missing
+
+
+def cm32p_blob(version, files) -> bytes:
+    """The CM-32P set for the plugin (slot 3, CM-64): header (magic, version text of the CM-32L set, sizes of program
+    and the three waves), then the four images. The CM-32L half comes from slot 2."""
+    parts = [f.read_bytes() for f in files]
+    head = CM32P_MAGIC + version.encode("ascii")[:15].ljust(16, b"\0") + struct.pack("<4I", *(len(x) for x in parts))
+    return head + b"".join(parts)
+
+
+def la_set_blob(role, entry) -> bytes:
+    """The plugin blob of one device set of la_sets()."""
+    return cm32p_blob(*entry) if role == "CM-64" else la_blob(*entry)
 
 
 def la_blob(version, control, wave, reverb) -> bytes:
@@ -743,7 +784,15 @@ def build_model(item, templates: Path = TEMPLATES, output: Path = OUTPUT):
         raise ValueError(f"template missing ({tpl})")
     entries = []
     if key == "la":
-        entries = [(location, la_blob(*item["la"][role])) for location, role in parts]
+        entries = [(location, la_set_blob(role, item["la"][role])) for location, role in parts]
+        # a template made before the CM-64 (issue #150) has no room for its slot, nor the code for it: leave it out
+        capacity = template_capacity(tpl.read_bytes())
+        used = 0
+        for location, blob in entries[:]:
+            if used + len(blob) > capacity and location == 3:
+                entries.remove((location, blob))
+                print(f"Note: {title}: the template has no room for the CM-64, built without it.")
+            used += (len(blob) + 63) & ~63
     for location, role in ([] if key == "la" else parts):
         blob = item["have"][role].read_bytes()
         if key == "mk2" and role == "rom2" and hashlib.sha256(blob).hexdigest() != CTF_SHA:

@@ -200,7 +200,7 @@ jobs:
             > **macOS:** the macOS patcher creates native CLAP plugin bundles for its architecture (Apple Silicon or Intel; no VST2; same editor as on Windows; macOS 11 or newer).
 
             **SUPPORTED ROMS**
-            - MT-32 (old 1.x, new 2.x) and CM-32L (one plugin, device chosen in the SETUP menu or by clicking the name; built when at least one of the three sets is complete)
+            - MT-32 (old 1.x, new 2.x), CM-32L and CM-64 (CM-32L + CM-32P; one plugin, device chosen in the SETUP menu or by clicking the name; built when at least one of the three MT-32 / CM-32L sets is complete, the CM-64 needs the CM-32L and CM-32P sets)
             - SC-55 v1.21
             - SC-55mk2 v1.01 (CTF is applied automatically)
             - SC-88

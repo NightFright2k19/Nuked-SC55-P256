@@ -23,7 +23,7 @@ if [ -f $LIBL ]; then
   . ../build8850.sh; NK_SLOT_CAP=36765696 build8850
   . ../build88o.sh;  NK_SLOT_CAP=8912896 build88o
   . ../build8820.sh; NK_SLOT_CAP=27394048 build8820
-  . ../buildmt32.sh; NK_SLOT_CAP=2621440 buildmt32
+  . ../buildmt32.sh; NK_SLOT_CAP=4259840 buildmt32
 else
   echo "no Linux lib88emu.a ($LIBL): only the SC-55 templates were built" >&2
 fi

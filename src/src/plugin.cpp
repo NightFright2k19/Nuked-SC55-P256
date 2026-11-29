@@ -162,13 +162,13 @@ static const clap_plugin_descriptor_t plugin_descriptor_sc8820 = {
 static const clap_plugin_descriptor_t plugin_descriptor_mt32 = {
         .clap_version = CLAP_VERSION_INIT,
         .id           = "net.nuked_sc55_poly_clap.mt32",
-        .name         = NUKED_PLUGIN_FAMILY " — Roland MT-32 / CM-32L",
+        .name         = NUKED_PLUGIN_FAMILY " — Roland MT-32 / CM-32L / CM-64",
         .vendor       = Vendor,
         .url          = Url,
         .manual_url   = Url,
         .support_url  = Url,
         .version      = Version,
-        .description = "Roland MT-32 / CM-32L emulation (88emu core) with extended polyphony",
+        .description = "Roland MT-32 / CM-32L / CM-64 emulation (88emu core) with extended polyphony",
         .features = Features};
 
 // SC-55 on the 88emu core (issue #142, development branch only; becomes a model of the multi plug-in)
