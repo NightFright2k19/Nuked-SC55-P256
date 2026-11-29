@@ -10,7 +10,7 @@ buildmulti() {
     python3 -I -c "import sys; sys.path.insert(0, sys.argv[1]); import p256_builder as b; from pathlib import Path
 m = b.multi_plan(b.scan_roms(Path(sys.argv[2])))
 for loc, (_, r) in enumerate(next(x for x in b.MODELS if x[0] == 'la')[3]):
-    if r in m['la']: open(f'gen/multi_{loc}.bin', 'wb').write(b.la_blob(*m['la'][r])); print(f'{loc}=gen/multi_{loc}.bin')
+    if r in m['la']: open(f'gen/multi_{loc}.bin', 'wb').write(b.la_set_blob(r, m['la'][r])); print(f'{loc}=gen/multi_{loc}.bin')
 for loc, _, dev, images in m['sets']:
     open(f'gen/multi_{loc}.bin', 'wb').write(b.multi_blob(dev, [(i, p.read_bytes()) for i, p in images])); print(f'{loc}=gen/multi_{loc}.bin')" \
       "${P256:-$S/..}" "$ROMMULTI" > gen/multi_list.txt
@@ -35,13 +35,15 @@ for loc, _, dev, images in m['sets']:
   python3 $S/tools/make_la_panel.py gen/litmt32.bgra --all-on
   python3 $S/tools/make_la_panel.py gen/panelcm32l.bgra --base --cm32l
   python3 $S/tools/make_la_panel.py gen/litcm32l.bgra --all-on --cm32l
+  python3 $S/tools/make_la_panel.py gen/panelcm64.bgra --base --cm64
+  python3 $S/tools/make_la_panel.py gen/litcm64.bgra --all-on --cm64
   python3 $S/tools/make_la_panel.py gen/glassmt32.bgra --glass
   python3 $S/tools/make_la_panel.py gen/namemt32v2.bgra --base --v2 --name
   BLOBS=""
   for b in panel55:panel55_mk1 panel55m2:panel55_mk2 sprites55:sprites55 panel88o:panel88o panel88p:panel88p \
            sprites88o:sprites88o panel8850:panel8850 sprites8850:sprites8850 panel8820p:panel8820p lit8820p:lit8820p \
            panel8820d:panel8820d lit8820d:lit8820d panelmt32:panelmt32 litmt32:litmt32 panelcm32l:panelcm32l \
-           litcm32l:litcm32l glassmt32:glassmt32 namemt32v2:namemt32v2; do
+           litcm32l:litcm32l panelcm64:panelcm64 litcm64:litcm64 glassmt32:glassmt32 namemt32v2:namemt32v2; do
     python3 $S/tools/gen_blob.py gen/m_${b%%:*}.cpp nk_${b%%:*} gen/${b##*:}.bgra; BLOBS="$BLOBS gen/m_${b%%:*}.cpp"
   done
   VER_STR=$(date +%Y.%m.%d); VER_NUM=$(date +%Y,%-m,%-d,0)

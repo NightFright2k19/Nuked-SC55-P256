@@ -188,6 +188,7 @@ private:
 	void StopUnits();                    // threads stopped, units freed (Shutdown, model switch)
 #ifdef NUKED_SC55_MULTI
 	bool entry_have[kNumEntries] = {};
+	bool entry_cm64 = false;             // the CM-32L entry runs as the CM-64 (CM-32P set present too)
 	Model entry_model[kNumEntries] = {}; // the device that runs an entry (SC-88: SC-88 Pro or SC-88, ...)
 	bool entry_mk2 = false;              // SC-55 entry: only the mkII set is there
 	std::atomic<int> entry_active{-1}, entry_request{-1};
@@ -596,8 +597,12 @@ public:
 	// --- MT-32 / CM-32L ---
 	// MT-32 / CM-32L: no tone maps
 	// SETUP menu "Device" (stored in the state): the units are booted again as the new device
-	static constexpr int kLaDevices = 3; // 0 = MT-32 (old), 1 = MT-32 (new), 2 = CM-32L
-	std::atomic<int> la_device{2};       // default CM-32L (or the first device whose ROMs are there)
+	static constexpr int kLaDevices = 4; // 0 = MT-32 (old), 1 = MT-32 (new), 2 = CM-32L, 3 = CM-64 (issue #150)
+	static constexpr int kLaCm64 = 3;
+	std::atomic<int> la_device{kLaCm64}; // default CM-64 (or the first device whose ROMs are there)
+	std::atomic<int> la_pending_voices{-1}; // voice limit of a loaded state, applied when its device has booted
+	// Voices per unit: 32 LA partials (MT-32, CM-32L); the CM-64 unit holds a CM-32L and a CM-32P (32 + 32)
+	static constexpr int LaPartialsFor(const int d) { return d == kLaCm64 ? 64 : 32; }
 	bool LaAvailable(int d) const;       // ROM set of device d present
 	const char* LaVersion(int d) const;  // firmware version of its ROM set ("1.07"), "" if none
 	int LaActive() const { return la_active.load(); } // device the units run as (-1 while none)
@@ -615,7 +620,7 @@ private:
 	bool la_have[kLaDevices]        = {};  // ROM set found (Init)
 	char la_version[kLaDevices][16] = {};  // its firmware version
 	static constexpr emu88_device_id kLaDeviceIds[kLaDevices] = {EMU88_DEVICE_MT32_OLD, EMU88_DEVICE_MT32_NEW,
-	                                                               EMU88_DEVICE_CM32L};
+	                                                               EMU88_DEVICE_CM32L, EMU88_DEVICE_CM64};
 	void LaPanelInput();
 	void LaSwitchDevice();
 public:

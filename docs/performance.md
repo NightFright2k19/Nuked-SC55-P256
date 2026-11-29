@@ -24,6 +24,7 @@ Tried and rejected: polling the peripherals less often (< 5 %), skipping silent 
 | Plug-in | Before | After |
 | --- | --- | --- |
 | MT-32 / CM-32L (2 units) | - | about 3 MB per unit on top of the plug-in (measured on Linux) |
+| CM-64 (2 units) | - | not measured yet; each unit holds the CM-32L board and the CM-32P board (the CM-32P decodes its 1.5 MB of waves per unit) |
 | SC-55 v1.21 | 236 MB | **30 MB** |
 | SC-55mk2 | 216 MB | **29 MB** |
 | SC-88 Pro | 247 MB | **166 MB** |
