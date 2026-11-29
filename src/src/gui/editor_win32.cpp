@@ -339,7 +339,9 @@ void ShowSetupMenu(Editor& e)
     opts = base_8850;
 #endif
 #ifdef NUKED_SC55_DEVICE_LA
-    const int base_la[] = {32, 64, 64, 64, 64, 64, 64, 64, 64}; // units of 32
+    // units of the device (32 voices; CM-64: 64 voices, issue #150); the list ends at the number of units there are
+    int base_la[9];
+    for (int i = 0; i < 9; ++i) base_la[i] = (i + 1) * cap;
     opts = base_la;
 #endif
 

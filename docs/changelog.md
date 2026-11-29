@@ -4,7 +4,11 @@ What changed in each [Autobuild](https://github.com/NightFright2k19/Nuked-SC55-P
 
 **Maintaining it:** every change that triggers an Autobuild adds an entry at the top of this file in the same PR, headed `## r<N>: <title>` with `N` the number of the next Autobuild (newest release number + 1). The release workflow takes the title of the top entry for the release name (`Autobuild r<N>: <title>`) if its number matches. Releases r23 to r44 were created afterwards from the history, and r1 to r22 do not exist (the project started on 2026-10-08 with plug-in templates, before the patcher).
 
-## r87: Emu-MT32: new device CM-64 (CM-32L + CM-32P), Gearmulator update to 70a8632 (2026-11-29)
+## r91: Emu-MT32: SETUP menu lists the right polyphony for the CM-64 (2026-11-29)
+
+- With the CM-64, the SETUP menu offered "32 / 64 voices" with 1 unit each and marked both entries; it now offers **64 voices (1 unit, default)** and **128 voices (2 units)** with only the active one marked. The entries follow the voices of one unit of the device (32 for the MT-32 and CM-32L, 64 for the CM-64). The Windows and Linux Emu-MT32 templates are rebuilt (the other plug-ins' menus are unchanged); the macOS templates are rebuilt by the macOS workflow after this change.
+
+## r90: Emu-MT32: new device CM-64 (CM-32L + CM-32P), Gearmulator update to 70a8632 (2026-11-29)
 
 - **New device CM-64 in the Emu-MT32 plug-in** [#150]. It is a CM-32L and a CM-32P in one unit behind one MIDI input, as in the real module: the LA half answers on channels 2-10 (rhythm on 10), the PCM half on channels 11-16, both outputs are summed, the MIDI MESSAGE lamp shows either half. It is the last entry of SETUP > Device (after the CM-32L) and the new default device when its ROMs are there; clicking the name on the panel cycles CM-64, MT-32 (old), MT-32 (new), CM-32L. State: `dev=3`. Without CM-32P ROMs nothing changes (the CM-64 entry is greyed out and the CM-32L stays the default).
 - **Polyphony:** a CM-64 unit has 64 voices (32 LA partials + 32 PCM voices, as the device). One unit (64 voices) is the default, SETUP offers 128 voices (2 units). The limit follows the device (a switch keeps the number of units).
