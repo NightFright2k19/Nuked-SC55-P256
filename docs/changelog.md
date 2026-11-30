@@ -4,6 +4,10 @@ What changed in each [Autobuild](https://github.com/NightFright2k19/Nuked-SC55-P
 
 **Maintaining it:** every change that triggers an Autobuild adds an entry at the top of this file in the same PR, headed `## r<N>: <title>` with `N` the number of the next Autobuild (newest release number + 1). The release workflow takes the title of the top entry for the release name (`Autobuild r<N>: <title>`) if its number matches. Releases r23 to r44 were created afterwards from the history, and r1 to r22 do not exist (the project started on 2026-10-08 with plug-in templates, before the patcher).
 
+## r99: Emu-MT32 and Emu-SC Multi: CM-64 upper LCD shows the CM-32P display (2026-11-30)
+
+- Fix for the CM-64 panel [#157]: the upper LCD stayed empty. The CM-32P board's display is 16 characters over two lines (96 x 18 dots); `NukedSc55::GetLaDots` only accepted the LA board's strip of 20 (120 dots wide) and dropped it. It now takes both and the panel draws both lines of the upper LCD (the firmware writes its version, e.g. `CM PCM Ver 1.00`, there). Applies to the Emu-MT32 plug-in and the CM-64 entry of Emu-SC Multi; the Windows templates of both and the Linux Emu-MT32 template are rebuilt.
+
 ## r97: Emu-MT32 and Emu-SC Multi: CM-64 LCDs show the right displays (2026-11-30)
 
 - Fix for the CM-64 panel [#157]: the two LCDs were connected the wrong way round. The large upper LCD now shows the ROM version (e.g. `CM PCM Ver 1.00`), the narrow lower one the part marks and the volume (e.g. `1 2 3 4 5 R |vol:100`), as in Gearmulator's CM-64 GUI. Applies to the Emu-MT32 plug-in and to the CM-64 entry of Emu-SC Multi. The Windows templates of Emu-MT32 and Emu-SC Multi and the Linux Emu-MT32 template are rebuilt.
