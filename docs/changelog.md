@@ -4,6 +4,10 @@ What changed in each [Autobuild](https://github.com/NightFright2k19/Nuked-SC55-P
 
 **Maintaining it:** every change that triggers an Autobuild adds an entry at the top of this file in the same PR, headed `## r<N>: <title>` with `N` the number of the next Autobuild (newest release number + 1). The release workflow takes the title of the top entry for the release name (`Autobuild r<N>: <title>`) if its number matches. Releases r23 to r44 were created afterwards from the history, and r1 to r22 do not exist (the project started on 2026-10-08 with plug-in templates, before the patcher).
 
+## r100: macOS: arm64 templates build on macos-26 (2026-11-30)
+
+- The arm64 macOS templates are built on `macos-26` (`macos-15` arm64 runners were not acquired in time, `macos-14` is not supported any more). The newer SDK no longer pulls in `size_t` indirectly, so `nuked-sc55/backend/math_util.h` now includes `<cstddef>` itself. No change to the plug-ins' behaviour.
+
 ## r99: Emu-MT32: CM-64 upper LCD shows the CM-32P display (2026-11-30)
 
 - Fix for the CM-64 panel [#157]: the upper LCD stayed empty. The CM-32P board's display is 16 characters over two lines (96 x 18 dots); `NukedSc55::GetLaDots` only accepted the LA board's strip of 20 (120 dots wide) and dropped it. It now takes both and the panel draws both lines of the upper LCD (the firmware writes its version, e.g. `CM PCM Ver 1.00`, there). Windows and Linux Emu-MT32 templates are rebuilt (the Autobuild builds the macOS ones); the same fix is on `dev/multi-plugin` for the Multi plug-in.
