@@ -146,7 +146,7 @@ struct Editor {
     HFONT f_d70v = nullptr, f_d70o = nullptr, f_d70u = nullptr, f_d70s = nullptr;
 #endif
 #ifdef NUKED_SC55_DEVICE_LA
-    uint8_t la_dots[120 * 9] = {}; // MT-32 LCD dots as last read (NukedSc55::GetLaDots)
+    uint8_t la_dots[120 * 18] = {}; // LCD dots as last read (NukedSc55::GetLaDots; 18 rows: the CM-64's 16 x 2 display)
     bool drag_sel      = false;  // knob turned as the device's SELECT (right-drag)
     HFONT f_lcd        = nullptr;
 #endif
