@@ -4,6 +4,10 @@ What changed in each [Autobuild](https://github.com/NightFright2k19/Nuked-SC55-P
 
 **Maintaining it:** every change that triggers an Autobuild adds an entry at the top of this file in the same PR, headed `## r<N>: <title>` with `N` the number of the next Autobuild (newest release number + 1). The release workflow takes the title of the top entry for the release name (`Autobuild r<N>: <title>`) if its number matches. Releases r23 to r44 were created afterwards from the history, and r1 to r22 do not exist (the project started on 2026-10-08 with plug-in templates, before the patcher).
 
+## r97: Emu-MT32 and Emu-SC Multi: CM-64 LCDs show the right displays (2026-11-30)
+
+- Fix for the CM-64 panel [#157]: the two LCDs were connected the wrong way round. The large upper LCD now shows the ROM version (e.g. `CM PCM Ver 1.00`), the narrow lower one the part marks and the volume (e.g. `1 2 3 4 5 R |vol:100`), as in Gearmulator's CM-64 GUI. Applies to the Emu-MT32 plug-in and to the CM-64 entry of Emu-SC Multi. The Windows templates of Emu-MT32 and Emu-SC Multi and the Linux Emu-MT32 template are rebuilt.
+
 ## r92: Emu-MT32 and Emu-SC Multi: CM-64 panel with two LCDs (2026-11-30)
 
 - **New CM-64 panel** [#157], modelled on Gearmulator's CM-64 GUI: two green LCDs with black dot characters show the display of the LA half (part marks and volume, e.g. `1 2 3 4 5 R |vol:100`) and of the CM-32P half (e.g. `CM PCM Ver 1.00`) of unit 0. VOICES, UNITS, the Emu-CM64 branding, GAIN (now midway between the LCDs and the MEMORY CARD slot, with its dB value above, function unchanged), the MEMORY CARD slot, the lamps and SETUP are kept. Applies to the Emu-MT32 plug-in and to the CM-64 entry of Emu-SC Multi (`dev/multi-plugin`). Preview approved on the issue thread.
