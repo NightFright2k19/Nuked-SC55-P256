@@ -5,7 +5,8 @@
 // (918x280; --base = lamps off, --all-on = every lamp lit, --glass = the glass over the MT-32's LCD).
 // The panel follows the device the units run as (SETUP menu "Device"): the MT-32 panel for both
 // MT-32 boards ("v2" after the name for the new one: a small patch over the name), the CM-32L panel for
-// the CM-32L, the CM-32L panel with its own name and a (decorative) MEMORY CARD slot for the CM-64 (issue #150).
+// the CM-32L, the CM-32L panel with its own name, a (decorative) MEMORY CARD slot and two LCDs (the PCM and the LA half's
+// displays, issue #157) for the CM-64 (issue #150).
 // A left click on the name switches the device: CM-64 -> MT-32 (old) -> MT-32 (new) -> CM-32L -> CM-64
 // (issue #79; devices without ROMs are skipped).
 //
@@ -38,23 +39,28 @@ void ShowSetupMenu(Editor& e); // editor_win32.cpp
 
 namespace {
 
-// Geometry (panel pixels, see make_la_panel.py); [0] MT-32, [1] CM-32L
+// Geometry (panel pixels, see make_la_panel.py); [0] MT-32, [1] CM-32L, [2] CM-64 (issue #157)
 // VOICES box at 90 % about its centre (91, 94) (CM-32L: 6 px higher), issue #79; the GUI fonts keep their size
-constexpr RECT ELA_VOICES[2] = {{31, 43, 151, 128}, {31, 37, 151, 122}}; // DrawVoices88 window
-constexpr RECT ELA_UNITS[2]  = {{31, 134, 151, 150}, {31, 128, 151, 144}};
+constexpr RECT ELA_VOICES[3] = {{31, 43, 151, 128}, {31, 37, 151, 122}, {31, 37, 151, 122}}; // DrawVoices88 window
+constexpr RECT ELA_UNITS[3]  = {{31, 134, 151, 150}, {31, 128, 151, 144}, {31, 128, 151, 144}};
 constexpr Voices88Layout ELA_VLAYOUT = {4, 38, 58, 20};
 constexpr RECT ELA_SETUP  = {812, 226, 900, 256};
-constexpr POINT ELA_KNOB[2] = {{850, 108}, {470, 116}};
+constexpr POINT ELA_KNOB[3] = {{850, 108}, {470, 116}, {606, 116}}; // CM-64: midway between the LCDs and the MEMORY CARD slot
 constexpr int ELA_KNOB_R    = 30;
-constexpr RECT ELA_GAIN[2]  = {{810, 150, 890, 166}, {430, 64, 510, 78}};        // value under (MT-32) / above (CM-32L) the knob
-constexpr COLORREF ELA_GAIN_INK[2] = {RGB(0xff, 0x96, 0x1e), RGB(0x96, 0x5a, 0x0a)};
-constexpr RECT ELA_LAMP_MIDI[2] = {{430, 119, 459, 137}, {684, 164, 696, 185}};  // lamp with its glow
-constexpr RECT ELA_LAMP_POWER   = {754, 164, 766, 185};                          // CM-32L, always lit
+constexpr RECT ELA_GAIN[3]  = {{810, 150, 890, 166}, {430, 64, 510, 78}, {566, 64, 646, 78}};        // value under (MT-32) / above (CM-32L) the knob
+constexpr COLORREF ELA_GAIN_INK[3] = {RGB(0xff, 0x96, 0x1e), RGB(0x96, 0x5a, 0x0a), RGB(0x96, 0x5a, 0x0a)};
+constexpr RECT ELA_LAMP_MIDI[3] = {{430, 119, 459, 137}, {684, 164, 696, 185}, {784, 164, 796, 185}};  // lamp with its glow
+constexpr RECT ELA_LAMP_POWER[3] = {{}, {754, 164, 766, 185}, {824, 164, 836, 185}}; // CM-32L / CM-64, always lit
 // MT-32 LCD (same numbers as make_la_panel.py): 20 cells at LX0 + CELL_X0 + i * CELL_W, LY0 + DOT_Y0, each 9 x 15
 // pixels (5 x 8 dots at a pitch of 2), the glass over LX0..LX1 x LY0..LY1
 constexpr int ELA_LX0 = 190, ELA_LY0 = 100, ELA_LX1 = 418, ELA_LY1 = 140;
 constexpr int ELA_CELL_X0 = 4, ELA_CELL_W = 11, ELA_DOT_Y0 = 12;
 constexpr COLORREF ELA_LCD_INK = RGB(236, 254, 8);
+// CM-64 LCDs (issue #157, same numbers as make_la_panel.py: CM64_LX0, CM64_LCDS, cm64_dots): the PCM half's display in the
+// upper one (first row), the LA half's display (the MT-32's, with the part lamps and "vol") in the lower one; characters
+// of 5 x 8 black dots (2 x 2 px, a lighter seam to the right and below) at a pitch of 3 px, 16 px per character
+constexpr int ELA64_X0 = 190 + 5, ELA64_Y_PCM = 46 + 7, ELA64_Y_LA = 116 + 5, ELA64_CELL_W = 16;
+constexpr COLORREF ELA64_DOT = RGB(14, 22, 6), ELA64_SEAM = RGB(62, 112, 5);
 // name in the lower strip: click area; the "v2" patch (make_la_panel.py --v2, cut to this rectangle)
 constexpr RECT ELA_NAME = {36, 214, 330, 264};
 // MT-32 switches: PART 1-5, RHYTHM (26 x 26), SOUND GROUP, VOLUME, SOUND, MASTER VOLUME (60 x 24)
@@ -70,6 +76,7 @@ constexpr int ELA_SELECT_PX     = 1;     // right-drag: pixels per SELECT detent
 constexpr int ELA_HIT_KNOB = 1, ELA_HIT_SETUP = 2, ELA_HIT_NAME = 3, ELA_HIT_SW = 100; // + switch index
 
 HDC g_bg_la[3] = {}, g_lit_la[3] = {}, g_glass_la = nullptr, g_name_v2 = nullptr; // kept for the process
+uint8_t g_la_dots_pcm[120 * 9] = {};                           // CM-64: the PCM half's display (NukedSc55::GetLaDots, screen 1)
 HDC g_dots_la = nullptr;                                      // lit LCD dots (premultiplied BGRA, LCD rectangle)
 uint32_t* g_dots_bits = nullptr;
 
@@ -98,7 +105,7 @@ int PanelLa(const Editor& e)
 {
     int d = e.plugin->LaActive();
     if (d < 0) d = e.plugin->la_device.load();
-    return d >= 2 ? 1 : 0; // geometry: the CM-64 has the CM-32L's front (plus the card slot, drawn in its panel)
+    return d >= 2 ? 1 : 0; // logic: the CM-64 has the CM-32L's front (no switches); its geometry is [2] (GeomLa)
 }
 
 // The CM-64 runs: its own background and lamp art (issue #150)
@@ -107,6 +114,12 @@ bool Cm64La(const Editor& e)
     int d = e.plugin->LaActive();
     if (d < 0) d = e.plugin->la_device.load();
     return d == NukedSc55::kLaCm64;
+}
+
+// Geometry index: 0 MT-32, 1 CM-32L, 2 CM-64
+int GeomLa(const Editor& e)
+{
+    return Cm64La(e) ? 2 : PanelLa(e);
 }
 
 // The MT-32 (new) runs: "v2" after the name
@@ -139,7 +152,7 @@ void LitLa(HDC dc, int k, const RECT& r)
 int HitMt32(const Editor& e, int x, int y)
 {
     const int k = PanelLa(e);
-    if (InCircle(ELA_KNOB[k], ELA_KNOB_R, x, y)) return ELA_HIT_KNOB;
+    if (InCircle(ELA_KNOB[GeomLa(e)], ELA_KNOB_R, x, y)) return ELA_HIT_KNOB;
     if (InRect(ELA_SETUP, x, y)) return ELA_HIT_SETUP;
     if (InRect(ELA_NAME, x, y)) return ELA_HIT_NAME;
     if (k == 0)
@@ -165,14 +178,14 @@ void DrawMt32(Editor& e, HDC dc)
         g_name_v2   = DibLa(nk_namemt32v2_b, nk_namemt32v2_e, ELA_NAME.right - ELA_NAME.left, ELA_NAME.bottom - ELA_NAME.top);
         g_dots_la   = DibLa(nk_glassmt32_b, nk_glassmt32_b, ELA_LX1 - ELA_LX0, ELA_LY1 - ELA_LY0, &g_dots_bits);
     }
-    const int img = Cm64La(e) ? 2 : k; // background / lamp art
+    const int img = GeomLa(e); // background / lamp art and geometry
     BitBlt(dc, 0, 0, Width, Height, g_bg_la[img], 0, 0, SRCCOPY);
     if (k == 0 && V2La(e))
         BitBlt(dc, ELA_NAME.left, ELA_NAME.top, ELA_NAME.right - ELA_NAME.left, ELA_NAME.bottom - ELA_NAME.top, g_name_v2, 0, 0, SRCCOPY);
 
     const uint32_t leds = p.PanelLeds();
-    if (leds & 1u) LitLa(dc, img, ELA_LAMP_MIDI[k]);
-    if (k == 1) LitLa(dc, img, ELA_LAMP_POWER);
+    if (leds & 1u) LitLa(dc, img, ELA_LAMP_MIDI[img]);
+    if (k == 1) LitLa(dc, img, ELA_LAMP_POWER[img]);
 
     if (k == 0) {
         // LCD: unit 0's dots (kept while the units are booted again; firmware-defined characters such as the
@@ -206,12 +219,29 @@ void DrawMt32(Editor& e, HDC dc)
                 Fill(dc, s.cx - s.hw + 3, s.cy - s.hh + 3, 2 * s.hw - 5, 2 * s.hh - 5, RGB(0x30, 0x30, 0x34));
             }
     }
+    if (img == 2) { // CM-64 LCDs: lower = the LA half (screen 0), upper = the PCM half (screen 1); blank when a display is missing
+        const bool la  = p.GetLaDots(e.la_dots, sizeof(e.la_dots), 0);
+        const bool pcm = p.GetLaDots(g_la_dots_pcm, sizeof(g_la_dots_pcm), 1);
+        const auto chars = [&](const uint8_t* dots, int y0) {
+            for (int i = 0; i < 20; ++i)
+                for (int row = 0; row < 8; ++row)
+                    for (int col = 0; col < 5; ++col) {
+                        if (!dots[row * 120 + i * 6 + col]) continue;
+                        const int x = ELA64_X0 + i * ELA64_CELL_W + col * 3, y = y0 + row * 3;
+                        Fill(dc, x + 2, y, 1, 3, ELA64_SEAM);
+                        Fill(dc, x, y + 2, 2, 1, ELA64_SEAM);
+                        Fill(dc, x, y, 2, 2, ELA64_DOT);
+                    }
+        };
+        if (la) chars(e.la_dots, ELA64_Y_LA);
+        if (pcm) chars(g_la_dots_pcm, ELA64_Y_PCM);
+    }
     {   // knob marker at the GAIN position: -135 deg (min) .. +135 deg (max), 0 dB at 12 o'clock
         const float gain = p.gain_db.load();
         const double t   = GainKnobFrame(gain) / 30.0;
         const double a   = (-135.0 + 270.0 * t) * 3.14159265358979 / 180.0;
         const double sx = std::sin(a), sy = -std::cos(a);
-        const POINT c = ELA_KNOB[k];
+        const POINT c = ELA_KNOB[img];
         HPEN pen   = CreatePen(PS_SOLID, 2, k == 0 ? RGB(0xeb, 0xeb, 0xeb) : RGB(0xd7, 0xd7, 0xd7));
         HGDIOBJ op = SelectObject(dc, pen);
         const double r0 = k == 0 ? 10 : ELA_KNOB_R - 13, r1 = k == 0 ? ELA_KNOB_R - 2 : ELA_KNOB_R - 3; // marker near the rim
@@ -221,10 +251,10 @@ void DrawMt32(Editor& e, HDC dc)
         DeleteObject(pen);
         char g[16];
         std::snprintf(g, sizeof(g), "%+.1f dB", std::fabs(gain) < 0.05f ? 0.0f : gain);
-        Text(dc, k == 0 ? e.f_label : e.f_tiny, ELA_GAIN_INK[k], ELA_GAIN[k].left, ELA_GAIN[k].top, g, DT_CENTER,
-             ELA_GAIN[k].right - ELA_GAIN[k].left, ELA_GAIN[k].bottom - ELA_GAIN[k].top);
+        Text(dc, k == 0 ? e.f_label : e.f_tiny, ELA_GAIN_INK[img], ELA_GAIN[img].left, ELA_GAIN[img].top, g, DT_CENTER,
+             ELA_GAIN[img].right - ELA_GAIN[img].left, ELA_GAIN[img].bottom - ELA_GAIN[img].top);
     }
-    DrawVoices88(e, dc, ELA_VOICES[k], ELA_UNITS[k], ELA_VLAYOUT);
+    DrawVoices88(e, dc, ELA_VOICES[img], ELA_UNITS[img], ELA_VLAYOUT);
     Box88(e, dc, ELA_SETUP, e.menu_open ? "SETUP  \x85" : "SETUP  >", C88_LED, true);
 }
 
