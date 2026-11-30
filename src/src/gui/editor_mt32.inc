@@ -223,19 +223,21 @@ void DrawMt32(Editor& e, HDC dc)
     if (img == 2) { // CM-64 LCDs: upper = display 0 (ROM version), lower = display 1 (part marks, volume); blank when a display is missing
         const bool upper = p.GetLaDots(e.la_dots, sizeof(e.la_dots), 0);
         const bool lower = p.GetLaDots(g_la_dots_lower, sizeof(g_la_dots_lower), 1);
-        const auto chars = [&](const uint8_t* dots, int y0) {
-            for (int i = 0; i < 20; ++i)
-                for (int row = 0; row < 8; ++row)
-                    for (int col = 0; col < 5; ++col) {
-                        if (!dots[row * 120 + i * 6 + col]) continue;
-                        const int x = ELA64_X0 + i * ELA64_CELL_W + col * 3, y = y0 + row * 3;
-                        Fill(dc, x + 2, y, 1, 3, ELA64_SEAM);
-                        Fill(dc, x, y + 2, 2, 1, ELA64_SEAM);
-                        Fill(dc, x, y, 2, 2, ELA64_DOT);
-                    }
+        // chars: `lines` lines of `cells` characters; line n starts at dot row 9 * n (row pitch 120) and 27 px below the previous one
+        const auto chars = [&](const uint8_t* dots, int y0, int lines, int cells) {
+            for (int line = 0; line < lines; ++line)
+                for (int i = 0; i < cells; ++i)
+                    for (int row = 0; row < 8; ++row)
+                        for (int col = 0; col < 5; ++col) {
+                            if (!dots[(line * 9 + row) * 120 + i * 6 + col]) continue;
+                            const int x = ELA64_X0 + i * ELA64_CELL_W + col * 3, y = y0 + line * 27 + row * 3;
+                            Fill(dc, x + 2, y, 1, 3, ELA64_SEAM);
+                            Fill(dc, x, y + 2, 2, 1, ELA64_SEAM);
+                            Fill(dc, x, y, 2, 2, ELA64_DOT);
+                        }
         };
-        if (upper) chars(e.la_dots, ELA64_Y_UPPER);
-        if (lower) chars(g_la_dots_lower, ELA64_Y_LOWER);
+        if (upper) chars(e.la_dots, ELA64_Y_UPPER, 2, 16); // the CM-32P board's 16 x 2 display
+        if (lower) chars(g_la_dots_lower, ELA64_Y_LOWER, 1, 20); // the LA board's strip of 20
     }
     {   // knob marker at the GAIN position: -135 deg (min) .. +135 deg (max), 0 dB at 12 o'clock
         const float gain = p.gain_db.load();
