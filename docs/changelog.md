@@ -7,6 +7,7 @@ What changed in each [Autobuild](https://github.com/NightFright2k19/Nuked-SC55-P
 ## r94: The Autobuild builds the macOS templates itself (2026-11-30)
 
 - The Autobuild now calls the workflow `macos-templates.yml` in every run (job `macos-templates`): the macOS templates are built on the macOS runners of that run (checked as before: load, signature) and the two macOS patchers bundle them from the artifacts instead of from `templates/macos-*`. A release therefore always carries current macOS templates after a change of `src/**`, and the second Autobuild per change (macOS templates run by hand, then another release) is no longer needed. The build also starts on changes of `tools/winbuild/*.sh`, `tools/build_templates_macos.sh` and the two workflows. Tag and asset names are unchanged (the patcher's self-update depends on them). Run by hand, `macos-templates.yml` still commits the templates to the branch (development state).
+- The workflows now use the Node.js 24 versions of the GitHub actions (`actions/cache@v5`, `actions/upload-artifact@v6`, `actions/download-artifact@v7`, `actions/setup-python@v6`), which removes the "Node.js 20 is deprecated" warning of the macOS template jobs.
 - The first run after this change has no warm Gearmulator cache for the called workflow if the cache key changed; the macOS jobs then take longer once.
 
 ## r93: Emu-MT32: CM-64 panel with two LCDs (2026-11-30)

@@ -92,7 +92,7 @@ jobs:
         uses: actions/checkout@v5
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: '3.12'
 
@@ -101,7 +101,7 @@ jobs:
 
       - name: Download the macOS templates built in this run
         if: runner.os == 'macOS'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: templates-macos-${{ matrix.asset == 'macos-intel' && 'x64' || 'arm64' }}
           path: macos_templates
@@ -155,7 +155,7 @@ jobs:
           ls -la upload
 
       - name: Upload
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: patcher-${{ matrix.asset }}
           path: upload/*
@@ -174,7 +174,7 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - name: Download patchers
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           path: assets
           merge-multiple: true
