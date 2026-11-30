@@ -68,6 +68,26 @@ def lcd_dots(im, txt):
                 px[x0 + xx, y0 + yy] = col
         for xx in range(9):    # cursor line
             px[x0 + xx, y0 + ULINE_DY] = lerp(un, lcd_ground(y0 + ULINE_DY), 0.3 if xx % 2 == 0 else 0.6)
+CM64_LX0, CM64_LX1 = 190, 520                # CM-64 LCDs (issue #157): x range; messages (2 rows) and part / volume line (1 row)
+CM64_LCDS = [(46, 108, 2), (116, 150, 1)]
+def cm64_dots(im, rows):
+    """CM-64 LCD characters: 5 x 8 dots of 2 x 2 px at a pitch of 3 px, cell pitch 16 px; rows 0/1 in the upper LCD, row 2 in the lower."""
+    px = im.load(); font = load_font()
+    ys = [CM64_LCDS[0][0] + 7, CM64_LCDS[0][0] + 7 + 27, CM64_LCDS[1][0] + 5]
+    for ri, txt in enumerate(rows):
+        txt = txt.ljust(20)
+        for i in range(20):
+            g = font[ord(txt[i]) - 16] if txt[i] != " " else [0] * 10
+            for r in range(8):
+                for c in range(5):
+                    on = bool(g[r] >> (4 - c) & 1)
+                    x0, y0 = CM64_LX0 + 5 + i * 16 + c * 3, ys[ri] + r * 3
+                    col = (14, 22, 6) if on else (80, 150, 4)   # black lit dots (issue #157), unlit dots barely visible
+                    # 2 x 2 core plus a half-tone seam on the right / bottom: a thicker dot that stays a single dot (issue #157)
+                    seam = (62, 112, 5) if on else (80, 150, 4)
+                    for dx in range(3):
+                        for dy in range(3):
+                            px[x0 + dx, y0 + dy] = col if dx < 2 and dy < 2 else seam if on else (col if dx < 2 and dy < 2 else (88, 158, 4))
 lit = '--lit' in sys.argv
 all_on = '--all-on' in sys.argv
 base = '--base' in sys.argv
@@ -299,11 +319,23 @@ def build():
         for y in range(X(GY1 + 2), X(FRONT)): d.line([(0, y), (W * S, y)], fill=lerp((232, 225, 198), (212, 204, 172), (y - X(GY1 + 2)) / X(FRONT - GY1 - 2)))
         # logo: "Emu" where the maker's name is, "CM-32L" and "LA SOUND MODULE" in the device's squared lettering
         gray = (74, 80, 82)
-        fe = F(25); d.text((X(192), X(100) - d.textbbox((0, 0), "E", font=fe)[1]), "Emu", font=fe, fill=gray, stroke_width=X(0.3), stroke_fill=gray)
-        w = squared(d, 266, 100, "CM-64" if cm64 else "CM-32L", 20, 3.3, gray)
-        squared(d, 267, 126, "LA / PCM SOUND MODULE" if cm64 else "LA SOUND MODULE", 6.2, 1.15, gray, width=w - 2)
+        if cm64:   # issue #157: branding above the two LCDs
+            fe = F(21); d.text((X(192), X(22) - d.textbbox((0, 0), "E", font=fe)[1]), "Emu", font=fe, fill=gray, stroke_width=X(0.3), stroke_fill=gray)
+            w = squared(d, 252, 22, "CM-64", 17, 2.9, gray)
+            squared(d, 252 + w + 14, 30, "LA / PCM SOUND MODULE", 6.2, 1.15, gray)
+        else:
+            fe = F(25); d.text((X(192), X(100) - d.textbbox((0, 0), "E", font=fe)[1]), "Emu", font=fe, fill=gray, stroke_width=X(0.3), stroke_fill=gray)
+            w = squared(d, 266, 100, "CM-32L", 20, 3.3, gray)
+            squared(d, 267, 126, "LA SOUND MODULE", 6.2, 1.15, gray, width=w - 2)
+        if cm64:   # two LCDs (issue #157, after the Gearmulator CM-64 GUI): messages (2 rows) and part / volume line
+            for (a0, b0, rows) in CM64_LCDS:
+                d.rounded_rectangle((X(CM64_LX0 - 2), X(a0 - 2), X(CM64_LX1 + 2), X(b0 + 2)), X(5), fill=(30, 104, 0))
+                g = Image.new('RGB', (X(CM64_LX1 - CM64_LX0), X(b0 - a0))); gd = ImageDraw.Draw(g)
+                for y in range(g.size[1]): gd.line([(0, y), (g.size[0], y)], fill=lerp((94, 164, 3), (62, 144, 1), y / g.size[1]))
+                mk = Image.new('L', g.size, 0); ImageDraw.Draw(mk).rounded_rectangle((0, 0, g.size[0] - 1, g.size[1] - 1), X(4), fill=255)
+                im.paste(g, (X(CM64_LX0), X(a0)), mk); d = ImageDraw.Draw(im)
         # knob in its recess
-        cx, cy, r = 470, 116, 30
+        cx, cy, r = (606 if cm64 else 470), 116, 30
         tl, tr = cx - r - 8, cx + r + 8                         # the face reaches down into the strip (U-shaped notch)
         # below the knob (issue #79 mockup): a ribbed column as wide as the knob, from its centre down into the strip
         ribs(cx - r, cx + r, cy, GY1, [x for x in range(cx - 48, cx + 48, 4) if cx - r <= x and x + 3 <= cx + r])
@@ -328,21 +360,24 @@ def build():
             im2 = im2.crop(im2.getbbox()).rotate(ang, expand=True, resample=Image.BICUBIC); im.paste(im2, (X(x), X(y) - im2.size[1]), im2)
         slanted("GAIN", cx + r + 4, cy + 26, F(8), gray)
         if example: ctr((cx - 40, cy - r - 22, cx + 40, cy - r - 8), "+0.0 dB", F(9, "-Bold"), (150, 90, 10))
-        for lx, t, c, dim in [(690, "MIDI MESSAGE", (60, 200, 90), (52, 92, 72)), (760, "POWER", (236, 64, 84), (122, 52, 64))]:
+        for lx, t, c, dim in [((790 if cm64 else 690), "MIDI MESSAGE", (60, 200, 90), (52, 92, 72)), ((830 if cm64 else 760), "POWER", (236, 64, 84), (122, 52, 64))]:
             on = all_on or lit
             if on:
                 for k in range(4, 0, -1): d.rectangle((X(lx - 1.5 - k), X(GY0 + 3 - k), X(lx + 1.5 + k), X(GY1 - 3 + k)), fill=lerp(RIB_D, c, 0.10 * (5 - k)))
             d.rectangle((X(lx - 2), X(GY0 + 2), X(lx + 2), X(GY1 - 2)), fill=c if on else dim, outline=(110, 102, 80), width=X(0.6))
             slanted(t, lx - 3, GY0 - 4, F(7.5), gray)
         if cm64:    # PCM card slot (decorative, as on the CM-32P / CM-64): dark slit in the ribbed strip, label at 45 deg
-            d.rectangle((X(560), X(GY0 + 3), X(640), X(GY1 - 3)), fill=(150, 144, 118))
-            d.rectangle((X(561), X(GY0 + 4), X(639), X(GY1 - 4)), fill=(58, 58, 56), outline=(112, 106, 84), width=X(0.6))
-            slanted("MEMORY CARD", 563, GY0 - 4, F(7.5), gray)
+            d.rectangle((X(690), X(GY0 + 3), X(750), X(GY1 - 3)), fill=(150, 144, 118))
+            d.rectangle((X(691), X(GY0 + 4), X(749), X(GY1 - 4)), fill=(58, 58, 56), outline=(112, 106, 84), width=X(0.6))
+            slanted("MEMORY CARD", 693, GY0 - 4, F(7.5), gray)
         # power switch: dark grey block standing out of the strip, shadow below and to the right
-        d.rectangle((X(781), X(GY0 + 3), X(830), X(GY1 + 1)), fill=(120, 112, 88))
-        d.rounded_rectangle((X(778), X(GY0 + 1), X(826), X(GY1 - 1)), X(1.2), fill=(108, 110, 108), outline=(70, 72, 72), width=X(0.8))
-        d.line([(X(779), X(GY0 + 2)), (X(825), X(GY0 + 2))], fill=(150, 152, 150), width=X(1))
+        PX = 70 if cm64 else 0
+        d.rectangle((X(781 + PX), X(GY0 + 3), X(830 + PX), X(GY1 + 1)), fill=(120, 112, 88))
+        d.rounded_rectangle((X(778 + PX), X(GY0 + 1), X(826 + PX), X(GY1 - 1)), X(1.2), fill=(108, 110, 108), outline=(70, 72, 72), width=X(0.8))
+        d.line([(X(779 + PX), X(GY0 + 2)), (X(825 + PX), X(GY0 + 2))], fill=(150, 152, 150), width=X(1))
     im = im.resize((W, H), Image.LANCZOS)
+    if cm64:
+        cm64_dots(im, ["CM PCM Ver 1.00", "", "1 2 3 4 5 R |vol:100"] if example else ["", "", ""])
     if not cm32l:
         lcd_dots(im, ("\xff 2 \xff \xff 5 \xff |Vol: 51" if example else "").ljust(20))   # example: the photo's content
         if not base and not all_on:
