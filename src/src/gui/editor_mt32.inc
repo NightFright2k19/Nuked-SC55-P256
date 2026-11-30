@@ -5,8 +5,8 @@
 // (918x280; --base = lamps off, --all-on = every lamp lit, --glass = the glass over the MT-32's LCD).
 // The panel follows the device the units run as (SETUP menu "Device"): the MT-32 panel for both
 // MT-32 boards ("v2" after the name for the new one: a small patch over the name), the CM-32L panel for
-// the CM-32L, the CM-32L panel with its own name, a (decorative) MEMORY CARD slot and two LCDs (the PCM and the LA half's
-// displays, issue #157) for the CM-64 (issue #150).
+// the CM-32L, the CM-32L panel with its own name, a (decorative) MEMORY CARD slot and two LCDs (the two
+// halves' displays, issue #157) for the CM-64 (issue #150).
 // A left click on the name switches the device: CM-64 -> MT-32 (old) -> MT-32 (new) -> CM-32L -> CM-64
 // (issue #79; devices without ROMs are skipped).
 //
@@ -56,10 +56,11 @@ constexpr RECT ELA_LAMP_POWER[3] = {{}, {754, 164, 766, 185}, {824, 164, 836, 18
 constexpr int ELA_LX0 = 190, ELA_LY0 = 100, ELA_LX1 = 418, ELA_LY1 = 140;
 constexpr int ELA_CELL_X0 = 4, ELA_CELL_W = 11, ELA_DOT_Y0 = 12;
 constexpr COLORREF ELA_LCD_INK = RGB(236, 254, 8);
-// CM-64 LCDs (issue #157, same numbers as make_la_panel.py: CM64_LX0, CM64_LCDS, cm64_dots): the PCM half's display in the
-// upper one (first row), the LA half's display (the MT-32's, with the part lamps and "vol") in the lower one; characters
+// CM-64 LCDs (issue #157, same numbers as make_la_panel.py: CM64_LX0, CM64_LCDS, cm64_dots): display 0 (the ROM version, e.g.
+// "CM PCM Ver 1.00") in the upper one (first row), display 1 (the MT-32's, with the part marks and "vol") in the
+// lower one (the assignment as seen on a running CM-64); characters
 // of 5 x 8 black dots (2 x 2 px, a lighter seam to the right and below) at a pitch of 3 px, 16 px per character
-constexpr int ELA64_X0 = 190 + 5, ELA64_Y_PCM = 46 + 7, ELA64_Y_LA = 116 + 5, ELA64_CELL_W = 16;
+constexpr int ELA64_X0 = 190 + 5, ELA64_Y_UPPER = 46 + 7, ELA64_Y_LOWER = 116 + 5, ELA64_CELL_W = 16;
 constexpr COLORREF ELA64_DOT = RGB(14, 22, 6), ELA64_SEAM = RGB(62, 112, 5);
 // name in the lower strip: click area; the "v2" patch (make_la_panel.py --v2, cut to this rectangle)
 constexpr RECT ELA_NAME = {36, 214, 330, 264};
@@ -76,7 +77,7 @@ constexpr int ELA_SELECT_PX     = 1;     // right-drag: pixels per SELECT detent
 constexpr int ELA_HIT_KNOB = 1, ELA_HIT_SETUP = 2, ELA_HIT_NAME = 3, ELA_HIT_SW = 100; // + switch index
 
 HDC g_bg_la[3] = {}, g_lit_la[3] = {}, g_glass_la = nullptr, g_name_v2 = nullptr; // kept for the process
-uint8_t g_la_dots_pcm[120 * 9] = {};                           // CM-64: the PCM half's display (NukedSc55::GetLaDots, screen 1)
+uint8_t g_la_dots_lower[120 * 9] = {};                         // CM-64: the lower LCD's display (NukedSc55::GetLaDots, screen 1)
 HDC g_dots_la = nullptr;                                      // lit LCD dots (premultiplied BGRA, LCD rectangle)
 uint32_t* g_dots_bits = nullptr;
 
@@ -219,9 +220,9 @@ void DrawMt32(Editor& e, HDC dc)
                 Fill(dc, s.cx - s.hw + 3, s.cy - s.hh + 3, 2 * s.hw - 5, 2 * s.hh - 5, RGB(0x30, 0x30, 0x34));
             }
     }
-    if (img == 2) { // CM-64 LCDs: lower = the LA half (screen 0), upper = the PCM half (screen 1); blank when a display is missing
-        const bool la  = p.GetLaDots(e.la_dots, sizeof(e.la_dots), 0);
-        const bool pcm = p.GetLaDots(g_la_dots_pcm, sizeof(g_la_dots_pcm), 1);
+    if (img == 2) { // CM-64 LCDs: upper = display 0 (ROM version), lower = display 1 (part marks, volume); blank when a display is missing
+        const bool upper = p.GetLaDots(e.la_dots, sizeof(e.la_dots), 0);
+        const bool lower = p.GetLaDots(g_la_dots_lower, sizeof(g_la_dots_lower), 1);
         const auto chars = [&](const uint8_t* dots, int y0) {
             for (int i = 0; i < 20; ++i)
                 for (int row = 0; row < 8; ++row)
@@ -233,8 +234,8 @@ void DrawMt32(Editor& e, HDC dc)
                         Fill(dc, x, y, 2, 2, ELA64_DOT);
                     }
         };
-        if (la) chars(e.la_dots, ELA64_Y_LA);
-        if (pcm) chars(g_la_dots_pcm, ELA64_Y_PCM);
+        if (upper) chars(e.la_dots, ELA64_Y_UPPER);
+        if (lower) chars(g_la_dots_lower, ELA64_Y_LOWER);
     }
     {   // knob marker at the GAIN position: -135 deg (min) .. +135 deg (max), 0 dB at 12 o'clock
         const float gain = p.gain_db.load();
