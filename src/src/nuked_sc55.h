@@ -458,7 +458,7 @@ public:
 	bool GetLaText(char* buf, size_t size);
 	// Dots of unit 0's display as the LCD controller shows them, ROM and firmware-defined characters alike
 	// (120 x 9: 20 cells of 6 x 9, 5 x 8 used; GUI thread; false while the units are rebooted)
-	bool GetLaDots(uint8_t* dots, size_t size, unsigned screen = 0); // screen 1: the CM-64's PCM half
+	bool GetLaDots(uint8_t* dots, size_t size, unsigned screen = 0); // CM-64: screen 0 = ROM version display, 1 = part marks / volume
 	std::atomic<int> ui_encoder{0};      // SELECT: knob detents (right-drag), passed on to all units
 	// Emulated seconds each unit runs at boot (88emu default: 10 s). All three LA devices are past their
 	// intro and take MIDI after 2 s (CM-32L not yet after 1 s); 3 s keeps a margin and boots 3x faster.
