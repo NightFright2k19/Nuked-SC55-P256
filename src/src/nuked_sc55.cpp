@@ -4135,9 +4135,15 @@ bool NukedSc55::GetLaDots(uint8_t* dots, const size_t size, const unsigned scree
 {
 	std::unique_lock lock(units_mx, std::try_to_lock);
 	if (!lock.owns_lock() || !lcd_ready.load() || instances.empty() || !instances[0].ctx) return false;
+	// The LA board's display is one strip of 20 characters (120 x 9 dots); the CM-32P board's (the CM-64's screen 0) is
+	// 16 characters over two lines (96 x 18 dots). Both come out with a row pitch of 120 dots: line n starts at row 9 * n.
+	std::array<uint8_t, 120 * 18> raw{};
 	int w = 0, h = 0, on = 0;
-	if (!emu88_get_display_pixels(instances[0].ctx, screen, dots, size, &w, &h, &on) || w != 120 || h < 8) return false;
-	if (!on) std::memset(dots, 0, size);
+	if (!emu88_get_display_pixels(instances[0].ctx, screen, raw.data(), raw.size(), &w, &h, &on)) return false;
+	if (!((w == 120 && h >= 8) || (w == 96 && h == 18)) || h > 18 || size < static_cast<size_t>(120) * h) return false;
+	std::memset(dots, 0, size);
+	if (!on) return true;
+	for (int y = 0; y < h; ++y) std::memcpy(dots + static_cast<size_t>(y) * 120, raw.data() + static_cast<size_t>(y) * w, static_cast<size_t>(w));
 	return true;
 }
 #endif
