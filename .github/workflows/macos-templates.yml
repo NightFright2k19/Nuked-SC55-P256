@@ -7,7 +7,17 @@ name: macOS templates
 # templates/macos-arm64 and templates/macos-x64 of the branch and publishes the screenshots to the branch
 # preview/<branch>; the Autobuild (build.yml) only bundles what is in the repository. There are no ROMs in this workflow.
 
+# Called by the Autobuild (build.yml, bundle: true): the templates are built on the runners of that run and the macOS
+# patchers bundle them from the artifacts (no commit, no screenshots published); a manual run (workflow_dispatch)
+# or a push to feat/issue-112-macos* still commits them to templates/macos-<arch> of the branch for development.
+
 on:
+  workflow_call:
+    inputs:
+      bundle:
+        description: 'Called by the Autobuild: only build and check, the caller bundles the artifacts'
+        type: boolean
+        default: false
   workflow_dispatch:
   push:
     branches: ['feat/issue-112-macos*']
@@ -124,6 +134,7 @@ jobs:
   commit:
     name: Commit templates
     needs: templates
+    if: ${{ !inputs.bundle }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
