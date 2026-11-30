@@ -174,8 +174,10 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - name: Download patchers
+        # only the patchers: the called macOS workflow also uploads templates and screenshots as artifacts of this run
         uses: actions/download-artifact@v7
         with:
+          pattern: patcher-*
           path: assets
           merge-multiple: true
 
