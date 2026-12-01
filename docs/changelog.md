@@ -4,6 +4,10 @@ What changed in each [Autobuild](https://github.com/NightFright2k19/Nuked-SC55-P
 
 **Maintaining it:** every change that triggers an Autobuild adds an entry at the top of this file in the same PR, headed `## r<N>: <title>` with `N` the number of the next Autobuild (newest release number + 1). The release workflow takes the title of the top entry for the release name (`Autobuild r<N>: <title>`) if its number matches. Releases r23 to r44 were created afterwards from the history, and r1 to r22 do not exist (the project started on 2026-10-08 with plug-in templates, before the patcher).
 
+## r102: Emu-SC Multi and 88emu plug-ins: Gearmulator update to 58dea3e (2026-12-01)
+
+- **Gearmulator pin `70a8632` -> `58dea3e`** (`tools/build_88emu.sh`, [models](models.md)), same change as r101 on `main`: the 88emu ROM signature table now knows more dumps (MT-32 1.04-1.06, 2.03, 2.06 and the GS-28 2.00 CTF patches); the other changes are tests and the JE8086 synth, which we do not build. The three patches in `third_party/88emu/` apply unchanged, the submodules are unchanged. Our plug-ins load their ROMs from memory and do not use the ROM scanner, so behaviour does not change and no template was rebuilt.
+
 ## r99: Emu-MT32 and Emu-SC Multi: CM-64 upper LCD shows the CM-32P display (2026-11-30)
 
 - Fix for the CM-64 panel [#157]: the upper LCD stayed empty. The CM-32P board's display is 16 characters over two lines (96 x 18 dots); `NukedSc55::GetLaDots` only accepted the LA board's strip of 20 (120 dots wide) and dropped it. It now takes both and the panel draws both lines of the upper LCD (the firmware writes its version, e.g. `CM PCM Ver 1.00`, there). Applies to the Emu-MT32 plug-in and the CM-64 entry of Emu-SC Multi; the Windows templates of both and the Linux Emu-MT32 template are rebuilt.
