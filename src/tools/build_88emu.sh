@@ -5,7 +5,7 @@
 # GM_NATIVE_ONLY=1: only the library of the machine itself (build88/; macOS templates, issue #112).
 set -e
 GM=${1:?Zielordner}; S=${2:?Plugin-Quellen}
-GM_COMMIT=${GM_COMMIT:-70a8632284e8602c942336a83585394fd23d870e} # default: recorded state
+GM_COMMIT=${GM_COMMIT:-58dea3e881eec6e888829a9ed884e57e4683e329} # default: recorded state
 fetch() { # <path> <url> <commit>
   rm -rf "$1"; git init -q "$1"; (cd "$1" && git remote add origin "$2" && git fetch -q --depth 1 origin "$3" && git checkout -q FETCH_HEAD)
 }
