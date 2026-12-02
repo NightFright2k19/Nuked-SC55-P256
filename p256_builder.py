@@ -85,6 +85,9 @@ KNOWN = {
     "19e670a82eebe4ff8610aab8013470a749d31a029483ce9e46ade85acdff5aab": ("8850", "program"),
     "48eeceb4dbba45b66e0d3f3c325896bc7913ba19bdf61c4a0690ae6f936cd863": ("8850", "data"),
     "3cfac9db381527a4bc21033a297518c4122b0af392996b036bd38dbada4ba1e2": ("8850", "wave"),
+    # the two 16 MiB chips of the wave ROM as separate files (sc8850_wave0.bin / sc8850_wave1.bin): the first one is
+    # the same file as the SC-8820's wave 0 (34a8a0af...), only the second one is new
+    "3bcbb370d537ff7a3d9732da93566192332878f8bbd4a9c6eec3b64af85805d7": ("8850", "wave1"),
     "7f3be975fc9ada3dee0c69e750380705b38aa814c3e68205dc35afba1ba113d6": ("8820", "internal"),  # CPU ROM R02015367 (SH7016 on-chip ROM)
     "934df22a9056426ce855a1a6361bab9b3fba762d736ad925d3a5742de3d6fd35": ("8820", "program"),   # 2000-11-28
     "34a8a0af36fe38cba9f442d17881cb96305ec905d5baa4cc819f10d8d4ec49f7": ("8820", "wave0"),
@@ -173,6 +176,29 @@ def apply_ctf(rom2: bytes) -> bytes:
         data[off:off + n] = raw[p:p + n]
         p += n
     return bytes(data)
+
+
+class Joined:
+    """Several ROM files that are stored back to back as one image (the SC-8850's wave ROM as two 16 MiB files).
+    Quacks like the Path of a single file where the builder and the patcher need it (read_bytes, relative_to, str)."""
+
+    def __init__(self, files):
+        self.files = list(files)
+
+    def read_bytes(self) -> bytes:
+        return b"".join(f.read_bytes() for f in self.files)
+
+    def relative_to(self, base) -> str:
+        return " + ".join(str(f.relative_to(base)) for f in self.files)
+
+    def __str__(self) -> str:
+        return " + ".join(str(f) for f in self.files)
+
+
+def join_8850_wave(key, have, found) -> None:
+    """SC-8850: the wave ROM as one 32 MiB file, or as its two 16 MiB chips (wave 0 = the SC-8820's wave 0 file)."""
+    if key == "8850" and have.get("wave") is None and ("8850", "wave1") in found and ("8820", "wave0") in found:
+        have["wave"] = Joined([found[("8820", "wave0")], found[("8850", "wave1")]])
 
 
 def walk_files(root: Path, skip=()):
@@ -640,6 +666,7 @@ def multi_plan(found):
         for key, device, parts in candidates:
             parts = parts or parts_of[key]
             have = {r: found.get((key, r)) for _, r in parts}
+            join_8850_wave(key, have, found)
             if key == "mk2" and have.get("rom2") is None and found.get((key, "rom2_orig")):
                 have["rom2"], ctf = found[(key, "rom2_orig")], True  # CTF is applied by build_multi
             if all(have.values()):
@@ -829,6 +856,7 @@ def plan(found):
             continue
         roles = [r for _, r in parts]
         have = {r: found.get((key, r)) for r in roles}
+        join_8850_wave(key, have, found)
         ctf = False
         if key == "mk2" and have["rom2"] is None and (key, "rom2_orig") in found:
             have["rom2"] = found[(key, "rom2_orig")]
