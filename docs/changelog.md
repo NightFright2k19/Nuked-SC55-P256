@@ -4,6 +4,10 @@ What changed in each [Autobuild](https://github.com/NightFright2k19/Nuked-SC55-P
 
 **Maintaining it:** every change that triggers an Autobuild adds an entry at the top of this file in the same PR, headed `## r<N>: <title>` with `N` the number of the next Autobuild (newest release number + 1). The release workflow takes the title of the top entry for the release name (`Autobuild r<N>: <title>`) if its number matches. Releases r23 to r44 were created afterwards from the history, and r1 to r22 do not exist (the project started on 2026-10-08 with plug-in templates, before the patcher).
 
+## r104: Emu-SC Multi: only one MT-32 ROM set, 1.x preferred (2026-12-04)
+
+- **The multi plug-in embeds one MT-32 set** (`p256_builder.multi_plan`, [models](models.md)): when ROMs for both MT-32 versions are found, only the 1.x (old board) set goes into Emu-SC Multi and the 2.x (new board) set is left out; 2.x is used only when no complete 1.x set exists, as the SC-55 v1.21 comes before the mkII. The Model list then shows a single MT-32 entry; the CM-32L / CM-64 entry is unchanged. This makes the plug-in file smaller. Emu-MT32 (single plug-in) still holds both MT-32 versions. An INI or saved state naming the left-out `mt32_2` entry falls back like any model without ROMs.
+
 ## r103: Emu-SC Multi and 88emu plug-ins: SC-8850 wave ROM as two 16 MiB files (2026-12-02)
 
 - **`sc8850_wave0.bin` + `sc8850_wave1.bin` are accepted** (`p256_builder.py`, [ROMs](roms.md)), same change as r102 on `main`: the SC-8850 wave ROM no longer has to be the one 32 MiB file. The patcher also takes its two 16 MiB chip files (IC53 and IC54) and joins them in that order; the first one is byte-identical to the SC-8820's wave 0, so it is recognised by that checksum, and only the checksum of the second one is new. Files are still recognised by content, not by name. The joined image is the same as the 32 MiB file, so the plug-ins (Emu-SC8850 and Emu-SC Multi) are unchanged.
