@@ -3,8 +3,9 @@ name: Nuked-SC55 P256 Autobuild
 # Releases contain the patcher (patcher.py frozen with PyInstaller, templates inside) for Windows,
 # Linux and macOS (Apple Silicon and Intel). Each patcher carries only the templates of the plug-ins it
 # creates (issue #112): Linux the native Linux x64 CLAP templates (templates/linux-x64), macOS the native
-# CLAP templates of its architecture (templates/macos-arm64 or templates/macos-x64, built by
-# macos-templates.yml), Windows the Windows x64 templates (templates/*.p256tpl). The patcher runs the functions of p256_builder.py,
+# CLAP templates of its architecture, built in the same run by macos-templates.yml (job "macos-templates", artifacts
+# templates-macos-arm64 and templates-macos-x64; the copies in templates/macos-* are only the development state),
+# Windows the Windows x64 templates (templates/*.p256tpl). The patcher runs the functions of p256_builder.py,
 # so it always produces the same plugins as the Python script, which stays in the repository
 # for development.
 
@@ -19,7 +20,10 @@ on:
       - 'patcher_i18n.py'
       - 'selfupdate.py'
       - 'src/**'
+      - 'tools/winbuild/*.sh'
+      - 'tools/build_templates_macos.sh'
       - '.github/workflows/build.yml'
+      - '.github/workflows/macos-templates.yml'
   workflow_dispatch:
 
 permissions:
@@ -62,9 +66,15 @@ jobs:
             core.setOutput('tag', `autobuild-r${max + 1}`);
             console.log(`Next autobuild: r${max + 1}`);
 
+  macos-templates:
+    name: macOS templates
+    uses: ./.github/workflows/macos-templates.yml
+    with:
+      bundle: true
+
   build:
     name: Patcher ${{ matrix.label }}
-    needs: version
+    needs: [version, macos-templates]
     strategy:
       fail-fast: true
       matrix:
@@ -82,12 +92,19 @@ jobs:
         uses: actions/checkout@v5
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: '3.12'
 
       - name: Install PyInstaller
         run: python -m pip install --upgrade pip pyinstaller certifi python-bidi arabic-reshaper   # bidi/reshaper: right-to-left texts on Linux
+
+      - name: Download the macOS templates built in this run
+        if: runner.os == 'macOS'
+        uses: actions/download-artifact@v7
+        with:
+          name: templates-macos-${{ matrix.asset == 'macos-intel' && 'x64' || 'arm64' }}
+          path: macos_templates
 
       - name: Build patcher
         env:
@@ -99,8 +116,7 @@ jobs:
           rm -rf bundle_templates && mkdir bundle_templates
           case "${{ runner.os }}" in
             Linux) cp templates/linux-x64/*.p256tpl bundle_templates/ ;;
-            macOS) [ "${{ matrix.asset }}" = macos-intel ] && A=macos-x64 || A=macos-arm64
-                   cp templates/$A/*.p256tpl bundle_templates/ ;;
+            macOS) cp macos_templates/*.p256tpl bundle_templates/ ;;
             *)     cp templates/*.p256tpl bundle_templates/ ;;
           esac
           ls -la bundle_templates
@@ -139,7 +155,7 @@ jobs:
           ls -la upload
 
       - name: Upload
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: patcher-${{ matrix.asset }}
           path: upload/*
@@ -158,8 +174,10 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - name: Download patchers
-        uses: actions/download-artifact@v4
+        # only the patchers: the called macOS workflow also uploads templates and screenshots as artifacts of this run
+        uses: actions/download-artifact@v7
         with:
+          pattern: patcher-*
           path: assets
           merge-multiple: true
 

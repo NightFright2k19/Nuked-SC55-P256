@@ -4,30 +4,44 @@ What changed in each [Autobuild](https://github.com/NightFright2k19/Nuked-SC55-P
 
 **Maintaining it:** every change that triggers an Autobuild adds an entry at the top of this file in the same PR, headed `## r<N>: <title>` with `N` the number of the next Autobuild (newest release number + 1). The release workflow takes the title of the top entry for the release name (`Autobuild r<N>: <title>`) if its number matches. Releases r23 to r44 were created afterwards from the history, and r1 to r22 do not exist (the project started on 2026-10-08 with plug-in templates, before the patcher).
 
-## r104: Emu-SC Multi: only one MT-32 ROM set, 1.x preferred (2026-12-04)
+## r102: SC-8850: wave ROM as two 16 MiB files (2026-12-02)
 
-- **The multi plug-in embeds one MT-32 set** (`p256_builder.multi_plan`, [models](models.md)): when ROMs for both MT-32 versions are found, only the 1.x (old board) set goes into Emu-SC Multi and the 2.x (new board) set is left out; 2.x is used only when no complete 1.x set exists, as the SC-55 v1.21 comes before the mkII. The Model list then shows a single MT-32 entry; the CM-32L / CM-64 entry is unchanged. This makes the plug-in file smaller. Emu-MT32 (single plug-in) still holds both MT-32 versions. An INI or saved state naming the left-out `mt32_2` entry falls back like any model without ROMs.
+- **`sc8850_wave0.bin` + `sc8850_wave1.bin` are accepted** (`p256_builder.py`, [ROMs](roms.md)): the SC-8850 wave ROM no longer has to be the one 32 MiB file. The patcher also takes its two 16 MiB chip files (IC53 and IC54) and joins them in that order; the first one is byte-identical to the SC-8820's wave 0, so it is recognised by that checksum, and only the checksum of the second one is new. Files are still recognised by content, not by name. The joined image is the same as the 32 MiB file, so the plug-ins are unchanged.
 
-## r103: Emu-SC Multi and 88emu plug-ins: SC-8850 wave ROM as two 16 MiB files (2026-12-02)
+## r101: Gearmulator update to 58dea3e (2026-12-01)
 
-- **`sc8850_wave0.bin` + `sc8850_wave1.bin` are accepted** (`p256_builder.py`, [ROMs](roms.md)), same change as r102 on `main`: the SC-8850 wave ROM no longer has to be the one 32 MiB file. The patcher also takes its two 16 MiB chip files (IC53 and IC54) and joins them in that order; the first one is byte-identical to the SC-8820's wave 0, so it is recognised by that checksum, and only the checksum of the second one is new. Files are still recognised by content, not by name. The joined image is the same as the 32 MiB file, so the plug-ins (Emu-SC8850 and Emu-SC Multi) are unchanged.
+- **Gearmulator pin `70a8632` -> `58dea3e`** (`tools/build_88emu.sh`, [models](models.md)): the 88emu ROM signature table now knows more dumps (MT-32 1.04-1.06, 2.03, 2.06 and the GS-28 2.00 CTF patches); the other changes are tests and the JE8086 synth, which we do not build. `88emu-nuked-poly.patch`, `dsp56300-mingw.patch` and `asmjit-thread-safe-init.patch` apply unchanged, the submodules are unchanged. Our plug-ins load their ROMs from memory and do not use the ROM scanner, so the plug-ins' behaviour does not change and no template was rebuilt.
 
-## r102: Emu-SC Multi and 88emu plug-ins: Gearmulator update to 58dea3e (2026-12-01)
+## r100: macOS: arm64 templates build on macos-26 (2026-11-30)
 
-- **Gearmulator pin `70a8632` -> `58dea3e`** (`tools/build_88emu.sh`, [models](models.md)), same change as r101 on `main`: the 88emu ROM signature table now knows more dumps (MT-32 1.04-1.06, 2.03, 2.06 and the GS-28 2.00 CTF patches); the other changes are tests and the JE8086 synth, which we do not build. The three patches in `third_party/88emu/` apply unchanged, the submodules are unchanged. Our plug-ins load their ROMs from memory and do not use the ROM scanner, so behaviour does not change and no template was rebuilt.
+- The arm64 macOS templates are built on `macos-26` (`macos-15` arm64 runners were not acquired in time, `macos-14` is not supported any more). The newer SDK no longer pulls in `size_t` indirectly, so `nuked-sc55/backend/math_util.h` now includes `<cstddef>` itself. No change to the plug-ins' behaviour.
 
-## r99: Emu-MT32 and Emu-SC Multi: CM-64 upper LCD shows the CM-32P display (2026-11-30)
+## r99: Emu-MT32: CM-64 upper LCD shows the CM-32P display (2026-11-30)
 
-- Fix for the CM-64 panel [#157]: the upper LCD stayed empty. The CM-32P board's display is 16 characters over two lines (96 x 18 dots); `NukedSc55::GetLaDots` only accepted the LA board's strip of 20 (120 dots wide) and dropped it. It now takes both and the panel draws both lines of the upper LCD (the firmware writes its version, e.g. `CM PCM Ver 1.00`, there). Applies to the Emu-MT32 plug-in and the CM-64 entry of Emu-SC Multi; the Windows templates of both and the Linux Emu-MT32 template are rebuilt.
+- Fix for the CM-64 panel [#157]: the upper LCD stayed empty. The CM-32P board's display is 16 characters over two lines (96 x 18 dots); `NukedSc55::GetLaDots` only accepted the LA board's strip of 20 (120 dots wide) and dropped it. It now takes both and the panel draws both lines of the upper LCD (the firmware writes its version, e.g. `CM PCM Ver 1.00`, there). Windows and Linux Emu-MT32 templates are rebuilt (the Autobuild builds the macOS ones); the same fix is on `dev/multi-plugin` for the Multi plug-in.
 
-## r97: Emu-MT32 and Emu-SC Multi: CM-64 LCDs show the right displays (2026-11-30)
+## r98: macOS template workflow without editor screenshots (2026-11-30)
 
-- Fix for the CM-64 panel [#157]: the two LCDs were connected the wrong way round. The large upper LCD now shows the ROM version (e.g. `CM PCM Ver 1.00`), the narrow lower one the part marks and the volume (e.g. `1 2 3 4 5 R |vol:100`), as in Gearmulator's CM-64 GUI. Applies to the Emu-MT32 plug-in and to the CM-64 entry of Emu-SC Multi. The Windows templates of Emu-MT32 and Emu-SC Multi and the Linux Emu-MT32 template are rebuilt.
+- The workflow `macos-templates.yml` no longer takes editor screenshots (steps "Editor screenshots" and "Upload screenshots") and no longer publishes them to the branch `preview/<branch>`: the Autobuild does not need them and they only lengthened every run. The templates, their checks (load, signature) and the artifacts are unchanged. `tools/test/clapgui_mac.mm` stays as a manual test host.
 
-## r92: Emu-MT32 and Emu-SC Multi: CM-64 panel with two LCDs (2026-11-30)
+## r97: Emu-MT32: CM-64 LCDs show the right displays (2026-11-30)
 
-- **New CM-64 panel** [#157], modelled on Gearmulator's CM-64 GUI: two green LCDs with black dot characters show the display of the LA half (part marks and volume, e.g. `1 2 3 4 5 R |vol:100`) and of the CM-32P half (e.g. `CM PCM Ver 1.00`) of unit 0. VOICES, UNITS, the Emu-CM64 branding, GAIN (now midway between the LCDs and the MEMORY CARD slot, with its dB value above, function unchanged), the MEMORY CARD slot, the lamps and SETUP are kept. Applies to the Emu-MT32 plug-in and to the CM-64 entry of Emu-SC Multi (`dev/multi-plugin`). Preview approved on the issue thread.
-- `NukedSc55::GetLaDots` takes the screen (0 = LA half, 1 = CM-32P half). The Windows templates of Emu-MT32 and Emu-SC Multi are rebuilt; the other plug-ins are unchanged.
+- Fix for the CM-64 panel of r93 [#157]: the two LCDs were connected the wrong way round. The large upper LCD now shows the ROM version (e.g. `CM PCM Ver 1.00`), the narrow lower one the part marks and the volume (e.g. `1 2 3 4 5 R |vol:100`), as in Gearmulator's CM-64 GUI. Windows and Linux Emu-MT32 templates are rebuilt (the Autobuild builds the macOS ones); the same fix is on `dev/multi-plugin` for the Multi plug-in.
+
+## r96: Autobuild release contains only the patchers (2026-11-30)
+
+- Fix for r95: the first Autobuild that built the macOS templates itself attached the templates and the editor screenshots of the macOS jobs (all artifacts of the run) to the release. The release job now downloads only the `patcher-*` artifacts again. Release r95 still lists those extra files (templates, `*_panel.png`, `*_menu.png`); its patchers are fine.
+
+## r95: The Autobuild builds the macOS templates itself (2026-11-30)
+
+- The Autobuild now calls the workflow `macos-templates.yml` in every run (job `macos-templates`): the macOS templates are built on the macOS runners of that run (checked as before: load, signature) and the two macOS patchers bundle them from the artifacts instead of from `templates/macos-*`. A release therefore always carries current macOS templates after a change of `src/**`, and the second Autobuild per change (macOS templates run by hand, then another release) is no longer needed. The build also starts on changes of `tools/winbuild/*.sh`, `tools/build_templates_macos.sh` and the two workflows. Tag and asset names are unchanged (the patcher's self-update depends on them). Run by hand, `macos-templates.yml` still commits the templates to the branch (development state).
+- The workflows now use the Node.js 24 versions of the GitHub actions (`actions/cache@v5`, `actions/upload-artifact@v6`, `actions/download-artifact@v7`, `actions/setup-python@v6`), which removes the "Node.js 20 is deprecated" warning of the macOS template jobs.
+- The first run after this change has no warm Gearmulator cache for the called workflow if the cache key changed; the macOS jobs then take longer once.
+
+## r93: Emu-MT32: CM-64 panel with two LCDs (2026-11-30)
+
+- **New CM-64 panel** [#157], modelled on Gearmulator's CM-64 GUI: two green LCDs with black dot characters show the display of the LA half (part marks and volume, e.g. `1 2 3 4 5 R |vol:100`) and of the CM-32P half (e.g. `CM PCM Ver 1.00`) of unit 0. VOICES, UNITS, the Emu-CM64 branding, GAIN (now midway between the LCDs and the MEMORY CARD slot, with its dB value above, function unchanged), the MEMORY CARD slot, the lamps and SETUP are kept. Preview approved on the issue thread. The same panel is in the CM-64 entry of Emu-SC Multi on `dev/multi-plugin`.
+- `NukedSc55::GetLaDots` takes the screen (0 = LA half, 1 = CM-32P half). The Windows and Linux Emu-MT32 templates are rebuilt (the macOS templates by the macOS workflow); the other plug-ins are unchanged.
 - Not tested here: the live LCD contents of a running CM-64 (no CM-32P ROMs in the sandbox).
 
 ## r91: Emu-MT32: SETUP menu lists the right polyphony for the CM-64 (2026-11-29)
