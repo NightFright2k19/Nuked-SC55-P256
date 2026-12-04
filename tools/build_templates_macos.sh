@@ -64,9 +64,10 @@ NK_SLOT_CAP=3772416 build "Nuked-SC55_MkII" "Nuked-SC55 MkII" 5 0x5335504D 0 "SC
 . "$R/tools/winbuild/build88o.sh";  NK_SLOT_CAP=8912896 build88o
 . "$R/tools/winbuild/build8820.sh"; NK_SLOT_CAP=27394048 build8820
 . "$R/tools/winbuild/buildmt32.sh"; NK_SLOT_CAP=4259840 buildmt32
+. "$R/tools/winbuild/buildmulti.sh"; NK_SLOT_CAP=68157440 buildmulti
 
 n=$(ls out_tpl/*.dylib 2>/dev/null | wc -l | tr -d ' ')
-[ "$n" = 7 ] || { echo "only $n of 7 plug-ins were built" >&2; ls -la out_tpl >&2 || true; exit 1; }
+[ "$n" = 8 ] || { echo "only $n of 8 plug-ins were built" >&2; ls -la out_tpl >&2 || true; exit 1; }
 rm -rf "$K" && mkdir -p "$K"
 for f in out_tpl/*.dylib; do python3 "$S/tools/p256_builder/compact_template.py" "$f" "$K/$(basename "$f" .dylib).p256tpl"; done
 echo "Templates: $K"

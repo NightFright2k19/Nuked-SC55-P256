@@ -1,15 +1,38 @@
 #pragma once
 
+// Device of the 88emu engine. A single-model build fixes it at compile time (NUKED_SC55_DEVICE_*, none = SC-88 Pro);
+// NUKED_SC55_MULTI builds all 88emu devices into one binary and chooses one at run time (issue #142). Every 88emu build
+// compiles the code of all devices; in a single-model build the device checks are constants and the compiler drops the
+// code of the other devices, so the output is the same as before.
+#if defined(NUKED_SC55_MULTI)
+#if !defined(NUKED_SC55_ENGINE_88PRO)
+#error NUKED_SC55_MULTI needs NUKED_SC55_ENGINE_88PRO
+#endif
+#if defined(NUKED_SC55_DEVICE_8850) || defined(NUKED_SC55_DEVICE_88) || defined(NUKED_SC55_DEVICE_8820) || \
+    defined(NUKED_SC55_DEVICE_LA) || defined(NUKED_SC55_DEVICE_55E) || defined(NUKED_SC55_DEVICE_88PRO)
+#error NUKED_SC55_MULTI chooses the device at run time: no NUKED_SC55_DEVICE_* with it
+#endif
+#endif
 // SC-88 Pro (88emu engine without an SC-8850 / SC-88 device switch)
-#if defined(NUKED_SC55_ENGINE_88PRO) && !defined(NUKED_SC55_DEVICE_8850) && !defined(NUKED_SC55_DEVICE_88) && \
-    !defined(NUKED_SC55_DEVICE_8820) && !defined(NUKED_SC55_DEVICE_LA)
+#if defined(NUKED_SC55_ENGINE_88PRO) && !defined(NUKED_SC55_MULTI) && !defined(NUKED_SC55_DEVICE_8850) && \
+    !defined(NUKED_SC55_DEVICE_88) && !defined(NUKED_SC55_DEVICE_8820) && !defined(NUKED_SC55_DEVICE_LA) && \
+    !defined(NUKED_SC55_DEVICE_55E)
 #define NUKED_SC55_DEVICE_88PRO 1
 #endif
-#if defined(NUKED_SC55_DEVICE_LA) && !defined(NUKED_SC55_LA_LEVEL_DB)
-#define NUKED_SC55_LA_LEVEL_DB 0.0f // level matching of the MT-32 / CM-32L at GAIN 0 dB, see kLevelMatchDb
+// SC-55 on the 88emu core (issue #142, development branch): the SC-55 panel and its SETUP menu, units from
+// 88emu's SC-55 board (v1.21, or the SC-55mkII when only its ROM set is there)
+#if defined(NUKED_SC55_DEVICE_55E) && !defined(NUKED_SC55_ENGINE_88PRO)
+#error NUKED_SC55_DEVICE_55E needs NUKED_SC55_ENGINE_88PRO
+#endif
+#if !defined(NUKED_SC55_55E_LEVEL_DB)
+#define NUKED_SC55_55E_LEVEL_DB 6.0f // 88emu SC-55 at GAIN 0 dB: the level of the Nuked SC-55 plug-ins (e1m1/animus/grabbag: 6.0 dB lower)
+#endif
+#if !defined(NUKED_SC55_LA_LEVEL_DB)
+#define NUKED_SC55_LA_LEVEL_DB 0.0f // level matching of the MT-32 / CM-32L at GAIN 0 dB, see LevelMatchDb()
 #endif
 
 #include <array>
+#include <string>
 #include <atomic>
 #include <condition_variable>
 #include <deque>
@@ -70,9 +93,46 @@ public:
 		Sc8850,
 		Sc88,
 		Sc8820,
-		Mt32 // MT-32 (old / new) and CM-32L, device chosen in the SETUP menu (issue #69)
+		Mt32, // MT-32 (old / new) and CM-32L, device chosen in the SETUP menu (issue #69)
+		Sc55E // SC-55 v1.21 (or SC-55mkII) on the 88emu core (issue #142)
 #endif
 	};
+#ifdef NUKED_SC55_ENGINE_88PRO
+	// Device of the 88emu units: fixed in a single-model build, chosen from the model in a multi build
+	enum class Dev : uint8_t { Sc88Pro, Sc8850, Sc88, Sc8820, La, Sc55E };
+#ifdef NUKED_SC55_MULTI
+	Dev D() const { return dev.load(std::memory_order_relaxed); }
+#else
+	static constexpr Dev D()
+	{
+#if defined(NUKED_SC55_DEVICE_8850)
+		return Dev::Sc8850;
+#elif defined(NUKED_SC55_DEVICE_8820)
+		return Dev::Sc8820;
+#elif defined(NUKED_SC55_DEVICE_88)
+		return Dev::Sc88;
+#elif defined(NUKED_SC55_DEVICE_LA)
+		return Dev::La;
+#elif defined(NUKED_SC55_DEVICE_55E)
+		return Dev::Sc55E;
+#else
+		return Dev::Sc88Pro;
+#endif
+	}
+#endif
+	bool Is88Pro() const { return D() == Dev::Sc88Pro; }
+	bool Is8850() const { return D() == Dev::Sc8850; }
+	bool Is88() const { return D() == Dev::Sc88; }
+	bool Is8820() const { return D() == Dev::Sc8820; }
+	bool IsLa() const { return D() == Dev::La; }
+	bool Is55E() const { return D() == Dev::Sc55E; }
+	static Dev DevOfModel(Model m);
+	// Panel of unit 0 driven through 88emu's switches with edits read back (SC-8850, SC-88, SC-88 Pro, SC-8820)
+	bool HasE88Panel() const { return Is8850() || Is88() || Is88Pro() || Is8820(); }
+	bool HasPanel55() const { return Is55E(); } // the SC-55 panel (Nuked core: always)
+#else
+	bool HasPanel55() const { return true; }
+#endif
 
 	// Init/shutdown
 	NukedSc55(const clap_plugin_t plugin_class, const clap_host_t* host,
@@ -82,6 +142,25 @@ public:
 
 	bool Init(const clap_plugin* plugin_instance);
 	void Shutdown();
+
+#ifdef NUKED_SC55_MULTI
+	static constexpr bool kMulti = true;
+#else
+	static constexpr bool kMulti = false;
+#endif
+#ifdef NUKED_SC55_MULTI
+	// --- Multi plug-in (issue #142): the model entries of the "Model" list, lowest first ---
+	enum Entry : int { kMt32Old, kMt32New, kCm32l, kSc55, kSc88, kSc88xx, kNumEntries };
+	static const char* EntryKey(int entry);      // state key ("mt32_1", "sc55", ...)
+	bool EntryAvailable(int entry) const { return entry >= 0 && entry < kNumEntries && entry_have[entry]; }
+	const char* EntryName(int entry) const;      // device of the entry as found ("SC-88 Pro" or "SC-88", ...)
+	const char* EntryVersion(int entry) const;   // firmware version for MT-32 / CM-32L / SC-55, else ""
+	int ActiveEntry() const { return entry_active.load(); }
+	int RequestedEntry() const { return entry_request.load(); }
+	// Choose a model: the units are created again as that model at the next block (as the SETUP menu "Device" of
+	// the MT-32 plug-in); entries without ROMs are ignored. Stored in the state.
+	void RequestEntry(int entry);
+#endif
 
 	bool Activate(const double sample_rate, const uint32_t min_frame_count,
 	              const uint32_t max_frame_count);
@@ -101,12 +180,61 @@ public:
 
 private:
 	std::filesystem::path path = {};
+#ifdef NUKED_SC55_ENGINE_88PRO
+	double last_sample_rate = 0.0;       // of the last Activate(): a device or model switch activates again
+	uint32_t last_max_frames = 0;
+#endif
+	bool InitModel();                    // the model-dependent part of Init (run again by a model switch)
+	void StopUnits();                    // threads stopped, units freed (Shutdown, model switch)
+#ifdef NUKED_SC55_MULTI
+	bool entry_have[kNumEntries] = {};
+	bool entry_cm64 = false;             // the CM-32L entry runs as the CM-64 (CM-32P set present too)
+	Model entry_model[kNumEntries] = {}; // the device that runs an entry (SC-88: SC-88 Pro or SC-88, ...)
+	bool entry_mk2 = false;              // SC-55 entry: only the mkII set is there
+	std::atomic<int> entry_active{-1}, entry_request{-1};
+	std::array<std::string, kNumEntries> entry_state; // saved settings of each entry (state string of that model)
+	bool entry_keep_saved = false;       // a state was loaded: the switch keeps entry_state of the running model
+	mutable std::mutex entry_mx;         // entry_state and the switch (audio thread) vs. state save / load (main thread)
+	void ScanEntries();
+	void SetEntry(int entry);            // model, device and its defaults (units stopped)
+	void SwitchEntry();                  // audio thread: entry_request -> entry_active
+#endif
+	// <plug-in file name>.ini next to the plug-in file (issues #142 and #155, read only, never written): the start values
+	// of the plug-in (units, gain, map where the model has tone maps). A state saved by the host wins: Init() applies the
+	// INI, a state loaded afterwards replaces the values. Sections [<key>] and the start model exist only where the plug-in
+	// holds several models or devices: the multi plug-in ("model=", model entries) and the MT-32 plug-in ("device=", its
+	// four devices).
+	struct IniValues {
+		int units = -1, map = -1;
+		float gain = 0.0f;
+		bool has_gain = false;
+	};
+#if defined(NUKED_SC55_MULTI)
+	static constexpr int kIniSections = kNumEntries;      // mt32_1, mt32_2, cm32l (= cm64), sc55, sc88, sc88xx
+#elif defined(NUKED_SC55_DEVICE_LA)
+	static constexpr int kIniSections = 4;                // the MT-32 plug-in's devices: mt32_1, mt32_2, cm32l, cm64
+#else
+	static constexpr int kIniSections = 1;                // no sections: the general values only
+#endif
+	int ini_model = -1;                                   // "model=" / "device=" (entry / device index), -1 = not set
+	std::array<IniValues, kIniSections> ini_entry;        // per section (its own values over the general ones)
+	int IniSection(const std::string& name) const;        // section / model name -> index, -1 = unknown
+	void ReadIni();
+	void ApplyIni(int section);                           // the running model takes the INI values of its section
+#ifdef NUKED_SC55_EMBED_ROMS
+	// ROM images of the current 88emu device, locations 0..4 (multi build: from the model's set)
+	void EmbeddedImages(const uint8_t* rp[5], size_t rn[5]) const;
+#endif
 
 	Model model = {};
 
 	clap_plugin_t plugin_class         = {};
 	const clap_host_t* host            = nullptr;
 	const clap_plugin* plugin_instance = nullptr;
+
+#ifdef NUKED_SC55_MULTI
+	std::atomic<Dev> dev{Dev::Sc88Pro}; // written by a model switch (audio thread), read by the editor
+#endif
 
 	// One emulated SC-55 per instance; combined polyphony = N x 24/28.
 	struct QueuedMidi {
@@ -276,7 +404,7 @@ private:
 	void DispFeed();
 	bool DispReady() const;                // nothing waiting and unit 0 has room
 public:
-#ifdef NUKED_SC55_DEVICE_8820
+#ifdef NUKED_SC55_ENGINE_88PRO
 	// SC-8820 (#126): 88emu feeds the firmware at a limited rate and does not report the bytes waiting for it. The
 	// plug-in counts the bytes it sent to unit 0 and drains the count at kWireRate8820; display SysEx pass only while
 	// the count is below the display limit, so they use what the notes leave of this rate. Measured with the Bad Apple
@@ -321,21 +449,29 @@ public:
 		std::atomic<bool> rhythm{false};
 	};
 	// Parts: SC-55 1..16; SC-88 Pro A01..A16 (MIDI IN A) and B01..B16 (IN B);
-	// SC-8850 A01..D16 (IN A..D, the four USB cables)
-#if defined(NUKED_SC55_DEVICE_8850)
-	static constexpr int kNumPorts = 4;
-#elif defined(NUKED_SC55_DEVICE_LA)
-	static constexpr int kNumPorts = 1; // one MIDI IN
-#elif defined(NUKED_SC55_ENGINE_88PRO)
-	static constexpr int kNumPorts = 2;
+	// SC-8850 A01..D16 (IN A..D, the four USB cables). kMaxPorts: the most of any device of the build (array
+	// sizes), NumPorts(): the MIDI INs of this device.
+#if defined(NUKED_SC55_ENGINE_88PRO)
+	static constexpr int kMaxPorts = 4;
+	int NumPorts() const { return Is8850() ? 4 : (IsLa() || Is55E()) ? 1 : 2; }
+	// The host-facing note ports: the multi plug-in keeps four for every model, and the
+	// ports the current model lacks are dropped in ProcessEvent (issue #142)
+#ifdef NUKED_SC55_MULTI
+	static constexpr int NotePorts() { return 4; }
 #else
-	static constexpr int kNumPorts = 1;
+	int NotePorts() const { return NumPorts(); }
 #endif
-	static constexpr int kNumParts = kNumPorts * 16;
+#else
+	static constexpr int kMaxPorts = 1;
+	static constexpr int NumPorts() { return 1; }
+	static constexpr int NotePorts() { return 1; }
+#endif
+	static constexpr int kMaxParts = kMaxPorts * 16;
+	int NumParts() const { return NumPorts() * 16; }
 private:
-	std::array<std::vector<uint8_t>, kNumPorts> ReleaseMissedKeys(int i);
+	std::array<std::vector<uint8_t>, kMaxPorts> ReleaseMissedKeys(int i);
 public:
-	std::array<UiPart, kNumParts> ui_parts;
+	std::array<UiPart, kMaxParts> ui_parts;
 	std::atomic<int> ui_voices{0};      // sounding partials (all instances)
 	std::atomic<int> ui_awake{1};       // awake emulator instances
 	std::atomic<int> max_voices{256};   // user limit (setup menu)
@@ -350,10 +486,22 @@ public:
 	XgTranslate::Translator xg; // audio thread only
 	void EmitXg(const XgTranslate::Msg& m, uint8_t port, uint32_t render_frame);
 	bool HasSystemMode() const;
+	// SC-88 Pro: XG System On initialises the module (the firmware's XG fallback mode); state log and router follow
+#ifdef NUKED_SC55_ENGINE_88PRO
+	bool XgOnResets() const { return Is88Pro(); }
+#else
+	bool XgOnResets() const { return false; }
+#endif
 	// Plugin settings as text (CLAP state, VST2 chunk)
+#ifdef NUKED_SC55_MULTI
+	static constexpr size_t kStateSize = 1024; // "NSC55P2 model=..." plus one line per model
+#else
 	static constexpr size_t kStateSize = 128;
+#endif
 	int StateString(char* buf, size_t size) const;
 	bool ParseState(const char* buf);
+	int ModelStateString(char* buf, size_t size) const; // settings of the running model ("NSC55P1 ...")
+	bool ModelParseState(const char* buf);
 	std::atomic<uint64_t> ui_awake_mask{1}; // awake units (bit i = unit i)
 	std::atomic<bool> lcd_ready{false};   // units exist and may be read by the GUI
 	// Held by Activate() while units are (re)created; the GUI's readers only try it and skip a
@@ -376,7 +524,13 @@ public:
 	void NotifyStateChanged();
 	std::function<void()> state_changed_callback;
 	const char* ModelName() const;
+#ifdef NUKED_SC55_ENGINE_88PRO
+	bool IsMk2() const { return Is55E() && e55_mk2; }
+	bool e55_mk2 = false; // 88emu SC-55: the ROM set is the SC-55mkII's (Init)
+	bool E55SetRoms();    // hands the ROM set to 88emu, sets e55_mk2
+#else
 	bool IsMk2() const { return model == Model::Sc55mk2_v1_01; }
+#endif
 
 	void* editor = nullptr; // opaque GUI object (Windows; Linux with NUKED_SC55_X11_EDITOR)
 
@@ -384,14 +538,29 @@ public:
 	// the plugin state: 0 = SC-55, 1 = SC-88, 2 = SC-88 Pro (default = factory setting).
 	float boot_dc_l = 0.0f, boot_dc_r = 0.0f; // idle offset measured on unit 0 after boot
 	bool clone_units = true; // start units as copies of unit 0 (NUKED_SC55_NO_CLONE=1: boot each)
-#ifdef NUKED_SC55_DEVICE_8820
+#ifdef NUKED_SC55_ENGINE_88PRO
+	// Tone maps. SC-88 Pro: 0 = SC-55, 1 = SC-88, 2 = SC-88 Pro (front-panel SC-55 MAP / SC-88 MAP); SC-88: 0 SC-55,
+	// 1 SC-88 (SETUP menu, all parts, issue #59); SC-8850 / SC-8820: 0 SC-55, 1 SC-88, 2 SC-88 Pro, 3 its own map;
+	// MT-32 / CM-32L and SC-55: none. Each device boots with its own map (DefaultToneMap()). MapRounds(): presses
+	// per map change (SC-8820: one press per round).
+	int MaxToneMap() const { return (Is8850() || Is8820()) ? 3 : (IsLa() || Is55E()) ? 0 : Is88() ? 1 : 2; }
+	int DefaultToneMap() const { return MaxToneMap(); }
+	int MapRounds() const { return Is8820() ? 8 : (IsLa() || Is55E()) ? 1 : 2; }
+	std::atomic<int> tone_map{2};
+	int last_tone_map = 2;
+	// Panel switches held in the GUI (bit = 88emu button of the device; MT-32: EMU88_MT32_BUTTON_*; SC-55: the
+	// Nuked MCU button = 88emu SC-55 button), as given to the units, and the VALUE encoder (SC-8850) / SELECT
+	// knob (MT-32) detents not yet passed on
+	std::atomic<uint32_t> ui_panel_buttons{0};
+	std::atomic<int> ui_encoder{0};
+	// Lamps: SC-88 Pro unit 0's ALL view; SC-8850, SC-88: all switches; SC-8820: ORed over a short window;
+	// MT-32: all units ORed (bit 0 = MIDI MESSAGE); SC-55: bit 0 = ALL, bit 1 = MUTE
+	uint32_t PanelLeds() const;
+	// --- SC-8820 ---
 	static constexpr uint32_t kBtn8820InstMap = 1u, kBtn8820Preview = 2u;   // emu88_set_panel_buttons
 	static constexpr uint32_t kLed8820MapShown = 0x100u;                     // emu88_get_panel_leds
 	// bits 0-3 PART A level (4 blocks), 4-7 PART B level or map (55/88/88Pro/8820), 0x200 USB, 0x400 POWER
 	// SC-8820: 0 SC-55, 1 SC-88, 2 SC-88 Pro, 3 SC-8820 (boots with the SC-8820 map)
-	static constexpr int kMaxToneMap = 3, kMapRounds = 8; // one press per round
-	std::atomic<int> tone_map{3};
-	int last_tone_map = 3;
 	void E8820PanelInput();
 	std::atomic<uint32_t> ui_leds8820{0}; // unit 0's lamps, ORed over ~40 ms (GUI, via PanelLeds)
 	uint64_t gui_map_until = 0; // render frame up to which a map shown on unit 0 is the user's choice
@@ -427,11 +596,8 @@ private:
 	std::array<std::atomic<uint32_t>, 256> ui_midi{}; // GUI -> audio: port << 24 | d2 << 16 | d1 << 8 | s
 	std::atomic<uint32_t> ui_midi_w{0}, ui_midi_r{0};
 public:
-#elif defined(NUKED_SC55_DEVICE_8850)
+	// --- SC-8850 ---
 	// SC-8850: 0 SC-55, 1 SC-88, 2 SC-88 Pro, 3 SC-8850 (boots with the SC-8850 map)
-	static constexpr int kMaxToneMap = 3, kMapRounds = 2;
-	std::atomic<int> tone_map{3};
-	int last_tone_map = 3;
 	// The panel's INST MAP button sets the map of the part shown only (as on the device), while
 	// tone_map is the setting for all parts. True while some part's map differs from what the
 	// plug-in last set for all parts: the SETUP menu then marks no map (Issue #133).
@@ -439,11 +605,8 @@ public:
 	// Map the SETUP menu marks: tone_map while all parts follow it, else the map of the part shown on the panel
 	std::atomic<int> ui_map_shown{3};
 	std::atomic<bool> map_reapply{false}; // menu pick while mixed: send the map to all parts again
-#elif defined(NUKED_SC55_DEVICE_LA)
+	// --- MT-32 / CM-32L ---
 	// MT-32 / CM-32L: no tone maps
-	static constexpr int kMaxToneMap = 0, kMapRounds = 1;
-	std::atomic<int> tone_map{0};
-	int last_tone_map = 0;
 	// SETUP menu "Device" (stored in the state): the units are booted again as the new device
 	static constexpr int kLaDevices = 4; // 0 = MT-32 (old), 1 = MT-32 (new), 2 = CM-32L, 3 = CM-64 (issue #150)
 	static constexpr int kLaCm64 = 3;
@@ -459,32 +622,21 @@ public:
 	// Dots of unit 0's display as the LCD controller shows them, ROM and firmware-defined characters alike
 	// (120 x 9: 20 cells of 6 x 9, 5 x 8 used; GUI thread; false while the units are rebooted)
 	bool GetLaDots(uint8_t* dots, size_t size, unsigned screen = 0); // CM-64: screen 0 = ROM version display, 1 = part marks / volume
-	std::atomic<int> ui_encoder{0};      // SELECT: knob detents (right-drag), passed on to all units
 	// Emulated seconds each unit runs at boot (88emu default: 10 s). All three LA devices are past their
 	// intro and take MIDI after 2 s (CM-32L not yet after 1 s); 3 s keeps a margin and boots 3x faster.
 	static constexpr float kLaBootSeconds = 3.0f;
 	static constexpr int kLaKnobStep = 4; // knob travel per detent (of 1023): 256 detents for the whole travel
-	std::atomic<uint32_t> ui_panel_buttons{0}; // MT-32 switches held in the GUI (EMU88_MT32_BUTTON_*)
-	uint32_t PanelLeds() const;          // lamps of all units ORed (bit 0 = MIDI MESSAGE)
 private:
 	std::atomic<int> la_active{-1};
 	bool la_have[kLaDevices]        = {};  // ROM set found (Init)
 	char la_version[kLaDevices][16] = {};  // its firmware version
 	static constexpr emu88_device_id kLaDeviceIds[kLaDevices] = {EMU88_DEVICE_MT32_OLD, EMU88_DEVICE_MT32_NEW,
 	                                                               EMU88_DEVICE_CM32L, EMU88_DEVICE_CM64};
-	uint32_t applied_buttons = 0;
-	double last_sample_rate = 0.0;       // of the last Activate(): a device switch activates again
-	uint32_t last_max_frames = 0;
 	void LaPanelInput();
 	void LaSwitchDevice();
 public:
-#elif defined(NUKED_SC55_DEVICE_88)
-	// SC-88: 0 SC-55, 1 SC-88 (boots with the SC-88 map); SETUP menu, all parts (Issue #59)
-	static constexpr int kMaxToneMap = 1, kMapRounds = 2;
-	std::atomic<int> tone_map{1};
-	int last_tone_map = 1;
 #else
-	static constexpr int kMaxToneMap = 2, kMapRounds = 2;
+	int MaxToneMap() const { return 2; }
 	std::atomic<int> tone_map{2};
 	int last_tone_map = 2;
 #endif
@@ -500,15 +652,12 @@ public:
 	// peaks of the same songs); at GAIN 0 dB the SC-88 Pro is raised to their level. The SC-8850
 	// sits another ~2.3 dB lower (RMS of e1m1/animus/grabbag vs. SC-88 Pro and SC-55); the SC-88
 	// matches the SC-88 Pro with the same 5 dB (-20.8/-17.0/-18.6 dBFS vs. -20.8/-17.0/-18.5).
-#if defined(NUKED_SC55_DEVICE_8850)
-	static constexpr float kLevelMatchDb = 7.5f;
-#elif defined(NUKED_SC55_DEVICE_LA)
-	static constexpr float kLevelMatchDb = NUKED_SC55_LA_LEVEL_DB;
-#else
-	static constexpr float kLevelMatchDb = 5.0f;
-#endif
-	static float GainFactor(float gain_db);           // output factor incl. kLevelMatchDb
-	static float GainFromLegacyVolume(int vol);       // old state "vol=0..1000" -> GAIN dB, same loudness
+	float LevelMatchDb() const
+	{
+		return Is8850() ? 7.5f : IsLa() ? NUKED_SC55_LA_LEVEL_DB : Is55E() ? NUKED_SC55_55E_LEVEL_DB : 5.0f;
+	}
+	float GainFactor(float gain_db) const;           // output factor incl. LevelMatchDb()
+	float GainFromLegacyVolume(int vol) const;       // old state "vol=0..1000" -> GAIN dB, same loudness
 private:
 	float applied_gain     = -1.0f; // < 0: not applied yet
 	int preview_ch         = -1, preview_key = -1, preview_port = 0;
@@ -517,39 +666,48 @@ private:
 	// MIDI input selected by "F5 nn" port-select messages (nn = 1: IN A, 2: IN B, SC-8850
 	// also 3: IN C, 4: IN D); applies to events of the first CLAP note port and to VST2
 	uint8_t selected_port  = 0;
+	static constexpr uint8_t kNoPort = 0xff; // multi plug-in: F5 chose an input the model does not have
 	void InjectShort(uint8_t s, uint8_t d1, uint8_t d2, uint16_t port = 0);
 public:
 #endif
-#if defined(NUKED_SC55_DEVICE_8850) || defined(NUKED_SC55_DEVICE_88) || defined(NUKED_SC55_DEVICE_88PRO) || \
-    defined(NUKED_SC55_DEVICE_8820)
+#ifdef NUKED_SC55_ENGINE_88PRO
 	// Front panel of the SC-8850 / SC-88 / SC-88 Pro / SC-8820: the GUI drives unit 0's own panel (firmware
 	// menus, LCD, LEDs). Edits made there are passed on to the other units and the state log.
 	// SC-88 Pro: tone map keys, MUTE and PREVIEW stay plugin functions (all units, state).
-	std::atomic<uint32_t> ui_panel_buttons{0}; // switches held in the GUI (bit = 88emu button)
-	uint32_t PanelLeds() const;                // unit 0's panel lamps (88emu bit order)
 private:
-	uint32_t applied_buttons = 0;
+	uint32_t applied_buttons = 0; // switches given to unit 0 (MT-32: to all units)
 	void E88PanelInput();
 	void E88Forward(uint8_t port, const uint8_t* msg, size_t size);
-#ifndef NUKED_SC55_DEVICE_88PRO
-	void E88PanelMutes();
-#endif
+	void E88PanelMutes(); // SC-8850, SC-88
 public:
 #endif
-#ifndef NUKED_SC55_ENGINE_88PRO
+
 	// SC-55 / SC-55mk2 front panel (Issue #10): the GUI drives unit 0's own panel (firmware
 	// LCD, ALL / MUTE lamps). Edits made there are read back from unit 0's parameter memory
 	// and passed on to the other units and the state log.
-	std::atomic<uint32_t> ui_panel_buttons{0}; // switches held in the GUI (bit = Nuked MCU button)
 	std::atomic<uint32_t> ui_panel_leds{0};    // unit 0's lamps: bit 0 = ALL, bit 1 = MUTE
+#ifndef NUKED_SC55_ENGINE_88PRO
+	std::atomic<uint32_t> ui_panel_buttons{0}; // switches held in the GUI (bit = Nuked MCU button)
 	uint32_t PanelLeds() const { return ui_panel_leds.load(std::memory_order_relaxed); }
 	std::atomic<float> gain_db{0.0f};          // GAIN knob in dB, kGainMinDb..kGainMaxDb; 0 = default
 	static constexpr float kGainMinDb = -12.0f, kGainMaxDb = 12.0f;
 	static constexpr float kLevelMatchDb = 0.0f; // 0 dB = the level the SC-55 plugins always had
 	static float GainFactor(float gain_db);
+#endif
 private:
+#ifndef NUKED_SC55_ENGINE_88PRO
 	float applied_gain = -1.0f;    // < 0: not applied yet
+#else
+	// 88emu SC-55: unit 0's parameter memory (SRAM 0..6FF and the Rx switch bytes) read each block
+	std::array<uint8_t, 0x6000> sram55{};
+#endif
+	const uint8_t* E55Sram(int unit);                 // unit 0's parameter memory (read only)
+	uint8_t E55Peek(int unit, uint16_t addr) const;    // one byte of a unit's SRAM
+	void E55Poke(int unit, uint16_t addr, uint8_t v);
+	static bool E55HasUnit(const Instance& inst);
+#ifndef NUKED_SC55_ENGINE_88PRO
 	uint32_t applied_buttons = 0;
+#endif
 	uint64_t panel_active_until = 0; // render frame until which unit 0's edits are passed on
 	std::array<uint8_t, 0x700> panel_seen{}; // unit 0's parameter memory (SRAM 0..6FF) as last seen
 	bool panel_seen_valid = false;
@@ -562,8 +720,7 @@ private:
 	void E55ApplyRxSwitches(Instance& inst);
 	void E55ApplyMutes(Instance& inst, uint16_t rx);
 public:
-#endif
-#if defined(NUKED_SC55_DEVICE_88) || defined(NUKED_SC55_DEVICE_88PRO)
+#ifdef NUKED_SC55_ENGINE_88PRO
 private:
 	// SC-88 / SC-88 Pro: the firmware logs every panel edit as a GS parameter change (a ring in
 	// its work RAM); the plugin reads the new entries after each block and passes them on as DT1.
@@ -582,11 +739,8 @@ private:
 	uint64_t panel_used_until = 0; // render frame until which unit 0's master tune is passed on
 	uint8_t tune_seen[2] = {0x04, 0x00};
 public:
-#endif
-#ifdef NUKED_SC55_DEVICE_8850
 	// SC-8850: edits are read back from unit 0 with GS data requests; MUTE and SOLO are taken
 	// from unit 0 and applied to all units.
-	std::atomic<int> ui_encoder{0};            // VALUE encoder detents not yet passed on
 	bool GetLcdDots(uint8_t* dots, size_t size, bool& on); // unit 0, 160 x 64, one byte per dot
 	static constexpr int kLcdW = 160, kLcdH = 64;
 private:
@@ -607,7 +761,7 @@ private:
 		uint64_t sent_frame = 0;
 		bool map_probe = false; // tone map baseline read: answer is only recorded (Issue #133)
 	};
-	std::array<int16_t, kNumParts> map_ref{}, map_cur{}; // tone map bytes per part (baseline / now), -1 = unknown
+	std::array<int16_t, kMaxParts> map_ref{}, map_cur{}; // tone map bytes per part (baseline / now), -1 = unknown
 	bool map_probe_pending = false;                      // baseline read queued once the firmware has applied the menu map
 	uint64_t map_probe_at  = 0;
 	void E88MapTrack(int part, int value, bool baseline);
@@ -616,7 +770,7 @@ private:
 	std::vector<SyncReq> sync_outstanding; // sent, answer pending
 	std::vector<int16_t> sync_base;        // last known value per (port, address); -1 = unknown
 	std::vector<uint8_t> sync_in;          // unit 0 MIDI output not yet parsed
-	std::array<uint64_t, kNumParts + 1> host_change{}; // render frame of the host's last state change (part / [kNumParts] = SysEx)
+	std::array<uint64_t, kMaxParts + 1> host_change{}; // render frame of the host's last state change (part / [kMaxParts] = SysEx)
 	bool sync_dirty = false;               // panel input that may have edited parameters since the last pass started
 	uint64_t sync_parts = 0;               // parts shown on the panel during that input (bit = A01..D16)
 	bool sync_drums = false;               // ... with the DRUM menu open
@@ -628,12 +782,12 @@ private:
 	void E88SyncBoot(Instance& inst);
 public:
 #endif
-	static constexpr bool HasToneMap()
+	// Tone map keys of the plug-in (SC-88 Pro). SC-8850, SC-88: INST MAP on the panel, per part (synchronised like
+	// other panel edits); MT-32, SC-55: none. SC-8820: INST MAP presses of the plug-in (E88StartMapSequence).
+	bool HasToneMap() const
 	{
-#if defined(NUKED_SC55_DEVICE_8850) || defined(NUKED_SC55_DEVICE_88) || defined(NUKED_SC55_DEVICE_LA)
-		return false; // INST MAP on the panel, per part (synchronised like other panel edits)
-#elif defined(NUKED_SC55_ENGINE_88PRO)
-		return true;
+#if defined(NUKED_SC55_ENGINE_88PRO)
+		return Is88Pro() || Is8820();
 #else
 		return false;
 #endif

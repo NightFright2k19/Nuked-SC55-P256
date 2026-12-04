@@ -212,7 +212,7 @@ jobs:
           artifacts: assets/*
           artifactErrorsFailBuild: true
           body: |
-            The **Nuked SC-55 P256 Patcher** creates the **Emu-MT32**, **Nuked-SC55** and **Emu-SC88/SC8820/SC8850** CLAP/VST2 plugins (Windows x64; on Linux and macOS native CLAP plugins) from your own ROM files. The templates are built in; no Python needed.
+            The **Nuked SC-55 P256 Patcher** creates the **Emu-MT32**, **Nuked-SC55**, **Emu-SC88/SC8820/SC8850** and **Emu-SC Multi** (all models in one plugin, switchable while it runs) CLAP/VST2 plugins (Windows x64; on Linux and macOS native CLAP plugins) from your own ROM files. The templates are built in; no Python needed.
 
             > **Linux:** the Linux patcher creates native Linux x64 CLAP plugins (no VST2; same editor as on Windows; libX11 and glibc 2.35 or newer).
             > **macOS:** the macOS patcher creates native CLAP plugin bundles for its architecture (Apple Silicon or Intel; no VST2; same editor as on Windows; macOS 11 or newer).
@@ -225,6 +225,7 @@ jobs:
             - SC-88 Pro
             - SC-8820 (two interfaces: SC-8820, SC-D70)
             - SC-8850
+            - Emu-SC Multi: built as soon as one of the models above has its ROMs; it holds every model found (MT-32 / CM-32L / CM-64, SC-55, SC-88 Pro / SC-88, SC-8850 / SC-8820)
 
             **DOWNLOAD**
             - Windows: `...-windows.exe`

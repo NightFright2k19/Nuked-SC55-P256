@@ -90,14 +90,19 @@ def scan(folder: Path, notes=None):
     if not FROZEN:                              # running from the repository: skip its own files
         skip += [CODE / 'templates', CODE / 'src', CODE / '.git']
     found_notes = []
-    items = builder.plan(builder.scan_roms(folder, skip, found_notes))
+    found = builder.scan_roms(folder, skip, found_notes)
+    items = builder.plan(found)
+    multi = builder.plan_multi(found, TEMPLATES)    # the multi plug-in (issue #142): only when its template is bundled
+    if multi:
+        items.append(multi)
     if notes is not None:
         notes += builder.note_lines(items, found_notes)
     return items
 
 
-def build(items, log):
-    """Builds the complete models; log(text). Returns the titles that failed."""
+def build(items, log, ini=False):
+    """Builds the complete models; log(text); ini: also write the settings file <plug-in name>.ini next to each plug-in
+    (issues #142 and #155; never over an existing file). Returns the titles that failed."""
     failed = []
     for item in items:
         try:
@@ -110,10 +115,19 @@ def build(items, log):
         log(f"[ok] {item['title']}{note}: {', '.join(p.relative_to(PLUGINS.parent).as_posix() for p in paths)}\n")
         for _, role in item['parts']:
             log(f"       {role:8} <- {item['have'][role]}\n")
+        if ini:
+            name = f"{item['file']}.ini"
+            try:
+                made = builder.write_ini(item, paths)
+            except OSError as e:
+                log(f"[!!] {name}: {e}\n")
+                failed.append(item['title'])
+                continue
+            log(f"[ok] {name}: {', '.join(p.relative_to(PLUGINS.parent).as_posix() for p in made) or 'exists, kept'}\n")
     return failed
 
 
-def run_build(folder: Path) -> int:
+def run_build(folder: Path, ini=False) -> int:
     print(f'{NAME} {VERSION}\n')
     builder.lenient_output()
     notes = []
@@ -126,7 +140,7 @@ def run_build(folder: Path) -> int:
         elif it['missing']:
             print(f"[--] {it['title']}: no ROMs found")
     done = [it for it in items if not it['missing']]
-    failed = build(done, lambda t: print(t, end=''))
+    failed = build(done, lambda t: print(t, end=''), ini)
     n = len(done) - len(failed)
     print(f'\n{n} plugin(s) created in {PLUGINS}.' if n else '\nNo plugin created.')
     return 0 if n and not failed else 2
@@ -141,6 +155,13 @@ def selftest(out: Path | None = None) -> int:
         assert builder.verify_plugin(data) == KIND, f'template of another system: {tpl}'   # Windows PE, Linux ELF, Mach-O
         if KIND.startswith('macos'):
             assert builder.verify_plugin(builder.macho_resign(data)) == KIND, f'signature not renewed: {tpl}'
+    multi = TEMPLATES / f'{builder.MULTI_TEMPLATE}.p256tpl'
+    if multi.is_file():                             # optional: only the development builds of the multi plug-in (issue #142)
+        data = builder.fill_template(multi.read_bytes(), [(0, b'\0' * 64)], builder.MULTI_TITLE)
+        assert data.count(builder.MAGIC) == 1, f'template broken: {multi}'
+        assert builder.verify_plugin(data) == KIND, f'template of another system: {multi}'
+        if KIND.startswith('macos'):
+            assert builder.verify_plugin(builder.macho_resign(data)) == KIND, f'signature not renewed: {multi}'
     assert len(builder.apply_ctf(bytes(524288))) == 524288
     for f in ICON_FILES:
         assert (ICONS / f).is_file(), f'icon missing: {ICONS / f}'
@@ -224,6 +245,8 @@ def main_window():
     rows = ttk.Frame(box)
     rows.grid(row=1, column=0, columnspan=3, sticky='ew', pady=(8, 0))
     rows.columnconfigure(1, weight=1)
+    ini_var = tk.BooleanVar(value=False)            # also write <plug-in name>.ini next to each plug-in (issues #142, #155)
+    ini_chk = ttk.Checkbutton(box, variable=ini_var)
     target = ttk.Label(frame, foreground='#444')
     target.grid(row=3, column=0, columnspan=4, sticky='w', pady=(8, 0))
     progress = ttk.Progressbar(frame, mode='determinate')
@@ -265,7 +288,10 @@ def main_window():
         browse['text'] = T('browse')
         for w in rows.winfo_children():
             w.destroy()
-        for i, it in enumerate(st['items']):
+        row = 0
+        for it in st['items']:
+            i = row
+            row += 1
             if not it['missing']:
                 mark, color, text = '✔', '#1a7f37', T('complete_ctf') if it['ctf'] else T('complete')
             elif any(it['have'].values()):
@@ -275,6 +301,16 @@ def main_window():
             ttk.Label(rows, text=mark, foreground=color, width=2).grid(row=i, column=0, sticky='w')
             ttk.Label(rows, text=it['title']).grid(row=i, column=1, sticky='w', padx=6)
             ttk.Label(rows, text=text, foreground='#555').grid(row=i, column=2, sticky='e')
+            if it.get('models'):                # the multi plug-in: which models it will contain
+                ttk.Label(rows, text='  ·  '.join(it['models']), foreground='#777',
+                          font=('TkDefaultFont', 8)).grid(row=row, column=1, columnspan=2, sticky='w', padx=6)
+                row += 1
+        ini_chk['text'] = T('ini_option', 60)
+        if ready_items():
+            ini_chk.grid(row=2, column=0, columnspan=3, sticky='w', pady=(8, 0))
+        else:
+            ini_chk.grid_remove()
+        ini_chk.state(['disabled'] if st['busy'] else ['!disabled'])
         target['text'] = T('target') + ':  ' + str(PLUGINS)
         key, kw = st['status']
         status['text'] = T(key, 40, **kw)
@@ -439,6 +475,7 @@ def main_window():
 
     def start_patch():
         items = ready_items()
+        want_ini = ini_var.get()
         st['busy'] = True
         open_btn.grid_remove()
         progress.configure(maximum=len(items), value=0)
@@ -448,7 +485,7 @@ def main_window():
             try:
                 for i, it in enumerate(items):
                     q.put(('step', i, len(items), it['title']))
-                    failed += build([it], lambda t: q.put(('line', t)))
+                    failed += build([it], lambda t: q.put(('line', t)), want_ini)
             except Exception as e:              # never leave the window in the "patching" state
                 q.put(('line', f'[!!] {type(e).__name__}: {e}\n'))
                 failed += [it['title'] for it in items if it['title'] not in failed][:1] or ['?']
@@ -522,7 +559,8 @@ if __name__ == '__main__':
         out = option('--selftest-out')
         sys.exit(selftest(Path(out) if out else None))
     elif len(sys.argv) > 1 and sys.argv[1] == '--build':
-        sys.exit(run_build(Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else HERE))
+        args = [a for a in sys.argv[2:] if a != '--ini']     # --ini: also write the .ini file of each plug-in
+        sys.exit(run_build(Path(args[0]).resolve() if args else HERE, '--ini' in sys.argv))
     else:
         for opt, env in (('--update-dir', 'NUKED_P256_UPDATE_DIR'), ('--update-test-version', 'NUKED_P256_UPDATE_TEST_VERSION'),
                          ('--after-update', 'NUKED_P256_AFTER_UPDATE')):

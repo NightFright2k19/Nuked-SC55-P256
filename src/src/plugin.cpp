@@ -15,12 +15,16 @@
 constexpr auto NumPlugins = 6;
 
 // Product family in the plugin names (each build only contains its own family name)
-#if defined(NUKED_SC55_DEVICE_8850)
+#if defined(NUKED_SC55_MULTI)
+#define NUKED_PLUGIN_FAMILY "Emu SC Multi P256"
+#elif defined(NUKED_SC55_DEVICE_8850)
 #define NUKED_PLUGIN_FAMILY "Emu SC-8850 P256"
 #elif defined(NUKED_SC55_DEVICE_8820)
 #define NUKED_PLUGIN_FAMILY "Emu SC-8820 P256"
 #elif defined(NUKED_SC55_DEVICE_LA)
 #define NUKED_PLUGIN_FAMILY "Emu MT-32 P256"
+#elif defined(NUKED_SC55_DEVICE_55E)
+#define NUKED_PLUGIN_FAMILY "Emu SC-55 P256"
 #elif defined(NUKED_SC55_DEVICE_88)
 #define NUKED_PLUGIN_FAMILY "Emu SC-88 P256"
 #elif defined(NUKED_SC55_ENGINE_88PRO)
@@ -166,6 +170,37 @@ static const clap_plugin_descriptor_t plugin_descriptor_mt32 = {
         .version      = Version,
         .description = "Roland MT-32 / CM-32L / CM-64 emulation (88emu core) with extended polyphony",
         .features = Features};
+
+// SC-55 on the 88emu core (issue #142, development branch only; becomes a model of the multi plug-in)
+static const clap_plugin_descriptor_t plugin_descriptor_sc55e = {
+        .clap_version = CLAP_VERSION_INIT,
+        .id           = "net.nuked_sc55_poly_clap.sc55_88emu",
+        .name         = NUKED_PLUGIN_FAMILY " — Roland SC-55 (88emu)",
+        .vendor       = Vendor,
+        .url          = Url,
+        .manual_url   = Url,
+        .support_url  = Url,
+        .version      = Version,
+        .description = "Roland SC-55 emulation (88emu core) with extended polyphony",
+        .features = Features};
+#endif
+#ifdef NUKED_SC55_MULTI
+// The multi plug-in (issue #142): one plug-in, the model is switched at run time
+static const clap_plugin_descriptor_t plugin_descriptor_multi = {
+        .clap_version = CLAP_VERSION_INIT,
+        .id           = "net.nuked_sc55_poly_clap.multi",
+#ifdef NUKED_SC55_DISPLAY_NAME
+        .name         = NUKED_SC55_DISPLAY_NAME,
+#else
+        .name         = "Emu-SC Multi",
+#endif
+        .vendor       = Vendor,
+        .url          = Url,
+        .manual_url   = Url,
+        .support_url  = Url,
+        .version      = Version,
+        .description = "Roland MT-32 / CM-32L, SC-55, SC-88 (Pro) and SC-8820 / SC-8850 emulation (88emu core) in one plug-in",
+        .features = Features};
 #endif
 
 
@@ -175,13 +210,15 @@ static const clap_plugin_descriptor_t plugin_descriptor_mt32 = {
 
 static const clap_plugin_note_ports_t extension_note_ports = {
         .count = [](const clap_plugin_t* plugin, bool is_input) -> uint32_t {
-	        // SC-88 Pro: MIDI IN A (parts A01-A16) and MIDI IN B (B01-B16); SC-8850: IN A..D
-	        return is_input ? NukedSc55::kNumPorts : 0;
+	        // SC-88 Pro: MIDI IN A (parts A01-A16) and MIDI IN B (B01-B16); SC-8850: IN A..D.
+	        // The multi plug-in always has four (a model switch must not change the ports).
+	        return is_input ? static_cast<uint32_t>(static_cast<NukedSc55*>(plugin->plugin_data)->NotePorts()) : 0;
         },
 
         .get = [](const clap_plugin_t* plugin, uint32_t index, bool is_input,
                   clap_note_port_info_t* info) -> bool {
-	        if (!is_input || index >= NukedSc55::kNumPorts) {
+	        const int ports = static_cast<NukedSc55*>(plugin->plugin_data)->NotePorts();
+	        if (!is_input || index >= static_cast<uint32_t>(ports)) {
 		        return false;
 	        }
 
@@ -192,7 +229,7 @@ static const clap_plugin_note_ports_t extension_note_ports = {
 	        info->supported_dialects = CLAP_NOTE_DIALECT_MIDI;
 	        info->preferred_dialect  = CLAP_NOTE_DIALECT_MIDI;
 
-	        if (NukedSc55::kNumPorts > 1) {
+	        if (ports > 1) {
 		        snprintf(info->name, sizeof(info->name), "MIDI IN %c", static_cast<char>('A' + index));
 	        } else {
 		        snprintf(info->name, sizeof(info->name), "%s", "Note Port");
@@ -780,6 +817,18 @@ static const clap_plugin_t my_plugin_class_mt32 = [] {
 	c.desc          = &plugin_descriptor_mt32;
 	return c;
 }();
+static const clap_plugin_t my_plugin_class_sc55e = [] {
+	clap_plugin_t c = my_plugin_class_sc88pro;
+	c.desc          = &plugin_descriptor_sc55e;
+	return c;
+}();
+#endif
+#ifdef NUKED_SC55_MULTI
+static const clap_plugin_t my_plugin_class_multi = [] {
+	clap_plugin_t c = my_plugin_class_sc88pro;
+	c.desc          = &plugin_descriptor_multi;
+	return c;
+}();
 #endif
 
 
@@ -792,6 +841,8 @@ static const clap_plugin_factory_t plugin_factory = {
         .get_plugin_count = [](const clap_plugin_factory* factory) -> uint32_t {
 #ifdef NUKED_SC55_ONLY_MODEL
 	        return 1;
+#elif defined(NUKED_SC55_MULTI)
+	        return 1; // the multi plug-in (issue #142)
 #else
 	        return NumPlugins;
 #endif
@@ -805,7 +856,10 @@ static const clap_plugin_factory_t plugin_factory = {
 		        return nullptr;
 	        }
 	        index = NUKED_SC55_ONLY_MODEL;
-#ifdef NUKED_SC55_DISPLAY_NAME
+#elif defined(NUKED_SC55_MULTI)
+	        return index == 0 ? &plugin_descriptor_multi : nullptr;
+#endif
+#if defined(NUKED_SC55_ONLY_MODEL) && defined(NUKED_SC55_DISPLAY_NAME)
 	        {
 		        // Single-model build with a custom display name. Built once, thread-safe: the
 		        // factory may be asked from several threads at the same time (CLAP requirement).
@@ -823,6 +877,7 @@ static const clap_plugin_factory_t plugin_factory = {
 			        case 8: orig = &plugin_descriptor_sc88; break;
 			        case 9: orig = &plugin_descriptor_sc8820; break;
 			        case 10: orig = &plugin_descriptor_mt32; break;
+			        case 11: orig = &plugin_descriptor_sc55e; break;
 #endif
 			        default: orig = &plugin_descriptor_sc55mk2_v1_01; break;
 			        }
@@ -832,7 +887,6 @@ static const clap_plugin_factory_t plugin_factory = {
 		        }();
 		        return &renamed;
 	        }
-#endif
 #endif
 	        if (index == 0) {
 		        return &plugin_descriptor_sc55_v1_00;
@@ -862,6 +916,8 @@ static const clap_plugin_factory_t plugin_factory = {
 		        return &plugin_descriptor_sc8820;
 	        } else if (index == 10) {
 		        return &plugin_descriptor_mt32;
+	        } else if (index == 11) {
+		        return &plugin_descriptor_sc55e;
 #endif
 
 	        } else {
@@ -880,6 +936,10 @@ static const clap_plugin_factory_t plugin_factory = {
 	                   factory->get_plugin_descriptor(factory, 0)->id) != 0) {
 		        return nullptr;
 	        }
+#elif defined(NUKED_SC55_MULTI)
+	        // The start model is picked in Init() from the ROMs that are present
+	        if (strcmp(plugin_id, plugin_descriptor_multi.id) != 0) return nullptr;
+	        return (new NukedSc55(my_plugin_class_multi, host, NukedSc55::Model::Sc88Pro))->GetPluginClass();
 #endif
 	        NukedSc55* the_plugin = nullptr;
 
@@ -923,6 +983,8 @@ static const clap_plugin_factory_t plugin_factory = {
 		        the_plugin = new NukedSc55(my_plugin_class_sc8820, host, NukedSc55::Model::Sc8820);
 	        } else if (strcmp(plugin_id, plugin_descriptor_mt32.id) == 0) {
 		        the_plugin = new NukedSc55(my_plugin_class_mt32, host, NukedSc55::Model::Mt32);
+	        } else if (strcmp(plugin_id, plugin_descriptor_sc55e.id) == 0) {
+		        the_plugin = new NukedSc55(my_plugin_class_sc55e, host, NukedSc55::Model::Sc55E);
 #endif
 	        } else {
 		        return nullptr;

@@ -20,6 +20,10 @@ filenames do not matter - identification is based on the contents via SHA-256).
                                                     device chosen in the SETUP menu; built when at
                                                     least one of the three ROM sets is complete)
 
+  Emu-SC Multi       -> output/.../Emu-SC_Multi.*  (development branch, only with its template: MT-32 (1.x),
+                                                    MT-32 (2.x), CM-32L, SC-55, SC-88 (Pro) and SC-8820 / SC-8850 in
+                                                    one plugin, models without ROMs are left out)
+
 Everything for which a complete ROM set is found will be built.
 SC-55mk2: If only the original rom2 (512 KB) is available, the CTF patch (Capital Tone
 Fallback) is applied during the build; the result is checked against the known CTF checksum.
@@ -189,6 +193,12 @@ class Joined:
 
     def __str__(self) -> str:
         return " + ".join(str(f) for f in self.files)
+
+
+def join_8850_wave(key, have, found) -> None:
+    """SC-8850: the wave ROM as one 32 MiB file, or as its two 16 MiB chips (wave 0 = the SC-8820's wave 0 file)."""
+    if key == "8850" and have.get("wave") is None and ("8850", "wave1") in found and ("8820", "wave0") in found:
+        have["wave"] = Joined([found[("8820", "wave0")], found[("8850", "wave1")]])
 
 
 def walk_files(root: Path, skip=()):
@@ -607,6 +617,230 @@ def write_pair(plugin: bytes, targets):
             pass  # a loaded old file may stay behind (Windows); it is removed by the next build
 
 
+# Multi plug-in "Emu-SC Multi" (issue #142, development branch): one template, the MT-32 / CM-32L sets at locations
+# 0..2 (la_blob) and one set per 88emu model family in a container (multi_blob) at a location of its own. Each family
+# embeds only its preferred set (SC-55 v1.21 before the mkII, SC-88 Pro before the SC-88, SC-8850 before the SC-8820,
+# MT-32 1.x before 2.x; the CM-32L is independent).
+# Built only when the template is there (it is not part of a release yet): plan_multi() gives the model list item of
+# the patcher, build_model() builds it.
+MULTI_TEMPLATE, MULTI_TITLE = "Emu-SC_Multi", "Emu-SC Multi"
+MULTI_MAGIC = b"NKMS1\0\0\0"
+# location, then per candidate: model key, emu88 device id, (image location, role); for the SC-88 family the image
+# locations are those of the single-model templates (MODELS); the SC-55 ones are emu88_set_sc55_rom_images' order
+MULTI_FAMILIES = [
+    (0x10, [("v121", 5, [(0, "rom1"), (1, "rom2"), (2, "wave1"), (3, "wave2"), (4, "wave3")]),
+            ("mk2", 4, [(0, "rom1"), (1, "rom2"), (2, "wave1"), (3, "wave2")])]),
+    (0x11, [("88pro", 2, None), ("88", 0, None)]),
+    (0x12, [("8850", 3, None), ("8820", 13, None)]),
+]
+
+
+def multi_blob(device, images) -> bytes:
+    """One model family set for the multi plug-in: magic, emu88 device id, image count, then per image
+    (location, offset from the start of the blob, size, 0); the images follow, each at a multiple of 64 bytes."""
+    head_size = (16 + 16 * len(images) + 63) & ~63
+    table, data, offset = b"", b"", head_size
+    for location, blob in images:
+        table += struct.pack("<4I", location, offset, len(blob), 0)
+        pad = ((len(blob) + 63) & ~63) - len(blob)
+        data += blob + bytes(pad)
+        offset += len(blob) + pad
+    head = (MULTI_MAGIC + struct.pack("<2I", device, len(images)) + table).ljust(head_size, b"\0")
+    return head + data
+
+
+# Name of an entry of the plug-in's model list, as the plug-in shows it (NukedSc55::EntryName)
+MULTI_NAMES = {"v121": "SC-55", "mk2": "SC-55mkII", "88pro": "SC-88 Pro", "88": "SC-88", "8850": "SC-8850",
+               "8820": "SC-8820"}
+MULTI_LA_NAMES = {"MT-32 old": "MT-32 (1.x)", "MT-32 new": "MT-32 (2.x)", "CM-32L": "CM-32L"}
+MULTI_CM64 = "CM-64"  # replaces the CM-32L entry when the CM-32P set is there too (issue #150)
+
+
+def multi_plan(found):
+    """The multi plug-in: dict(sets=[(location, model key, device, [(image location, path)])], la=la_sets,
+    models=[(entry name, first file)] in the order of the plug-in's model list, missing=[...], ctf);
+    a family without a complete set is left out (and named in missing). ctf: the SC-55mkII is the entry and its
+    original rom2 gets the CTF patch (as in the SC-55mk2 plug-in)."""
+    sets, missing, ctf = [], [], False
+    parts_of = {m[0]: m[3] for m in MODELS}
+    for location, candidates in MULTI_FAMILIES:
+        for key, device, parts in candidates:
+            parts = parts or parts_of[key]
+            have = {r: found.get((key, r)) for _, r in parts}
+            join_8850_wave(key, have, found)
+            if key == "mk2" and have.get("rom2") is None and found.get((key, "rom2_orig")):
+                have["rom2"], ctf = found[(key, "rom2_orig")], True  # CTF is applied by build_multi
+            if all(have.values()):
+                sets.append((location, key, device, [(loc, have[r]) for loc, r in parts]))
+                break
+        else:
+            missing.append("/".join(MULTI_NAMES[k] for k, _, _ in candidates))
+    la, _ = la_sets(found)
+    # one MT-32 entry only: the 1.x (old board) set wins, the 2.x (new board) set is the fallback (like SC-55 v1.21)
+    if "MT-32 old" in la:
+        la.pop("MT-32 new", None)
+    # the CM-64 (CM-32L + CM-32P) takes the CM-32L's place in the list, like SC-88 Pro before SC-88
+    models = [(MULTI_CM64 if r == "CM-32L" and "CM-64" in la else MULTI_LA_NAMES[r], la[r][1][0])
+              for _, r in next(m[3] for m in MODELS if m[0] == "la") if r in la and r != "CM-64"]
+    models += [(MULTI_NAMES[key], images[0][1]) for _, key, _, images in sets]
+    if not la:
+        missing.insert(0, "MT-32 / CM-32L")
+    return dict(sets=sets, la=la, models=models, missing=missing, ctf=ctf and any(k == "mk2" for _, k, _, _ in sets))
+
+
+def plan_multi(found, templates: Path = TEMPLATES):
+    """The multi plug-in as an item of the model list (like plan(): key, file, title, parts, have, missing, ctf) when
+    its template is there, else None. It is complete when at least one model has its ROMs (models without ROMs are
+    left out of the plug-in); `models` names the ones it will hold."""
+    if not (templates / f"{MULTI_TEMPLATE}.p256tpl").is_file():
+        return None
+    multi = multi_plan(found)
+    names = [name for name, _ in multi["models"]]
+    return dict(key="multi", file=MULTI_TEMPLATE, title=MULTI_TITLE, parts=[(i, n) for i, n in enumerate(names)],
+                have=dict(multi["models"]) if names else {"": None}, ctf=multi["ctf"], multi=multi,
+                models=names, missing=[] if names else ["MT-32 / CM-32L, SC-55, SC-88, SC-8850"])
+
+
+MULTI_INI = """; Emu-SC_Multi.ini - optional settings of the Emu-SC Multi plug-in
+;
+; Keep this file next to Emu-SC_Multi.clap / Emu-SC_Multi.dll. It is only read, never written.
+; A state saved by the host (project, preset) wins over this file.
+; All lines below are examples with the default values: remove the ';' in front of a line to use it.
+; A [section] (mt32_1, mt32_2, cm32l or cm64, sc55, sc88, sc88xx) applies only to that model.
+; cm32l and cm64 are the same entry: it runs as the CM-64 when the CM-32L and CM-32P ROMs are both there, else as the CM-32L.
+
+; Start model
+; Options: mt32_1, mt32_2, cm32l (= cm64), sc55, sc88, sc88xx
+; Default: the highest model for which ROMs are available (without ROMs for the chosen one too)
+;model = sc88xx
+
+; Maximum number of active units
+; One unit = 24 voices (SC-55), 28 (SC-55mkII), 32 (MT-32 / CM-32L), 64 (CM-64, SC-88, SC-88 Pro, SC-8820), 128 (SC-8850)
+; Range: MT-32 / CM-32L / CM-64: 1-2; SC-55: 1-11 (mkII: 1-10); SC-88 / SC-88 Pro / SC-8820: 1-4; SC-8850: 1-2
+; Default: all units of the model (MT-32 / CM-32L / CM-64: 1)
+;units = 2
+
+; Volume in dB
+; Range: -12 to +12 (Default: 0)
+;gain = 0
+
+; Tone map (the sound set the parts use); not for MT-32, CM-32L / CM-64 and SC-55
+; SC-88:     0 = SC-55, 1 = SC-88 (default)
+; SC-88 Pro: 0 = SC-55, 1 = SC-88, 2 = SC-88 Pro (default)
+; SC-8820:   0 = SC-55, 1 = SC-88, 2 = SC-88 Pro, 3 = SC-8820 (default)
+; SC-8850:   0 = SC-55, 1 = SC-88, 2 = SC-88 Pro, 3 = SC-8850 (default)
+; A number that does not exist for a model is ignored: put map in the section of its model.
+;map = 3
+
+; Example: settings for one model only
+;[sc55]
+;units = 4
+;gain = -1.5
+"""
+
+
+# Settings files of the single-model plug-ins (issue #155), the same format as MULTI_INI: model key -> (plug-in name,
+# voices per unit, units, tone maps). Units: the range, all of them are the default (MT-32 / CM-32L / CM-64: 1).
+# Tone maps: the names, the last one is the default; None: the model has none. The MT-32 plug-in alone also takes the
+# start device (device=) and a section per device; the others hold one model and need neither.
+PLUGIN_INI = {
+    "la": ("Emu-MT32", "32 voices (MT-32 / CM-32L), 64 (CM-64)", 2, None),
+    "v121": ("Nuked-SC55 v1.21", "24 voices", 11, None),
+    "mk2": ("Nuked-SC55 MkII", "28 voices", 10, None),
+    "88": ("Emu-SC88", "64 voices", 4, ("SC-55", "SC-88")),
+    "88pro": ("Emu-SC88 Pro", "64 voices", 4, ("SC-55", "SC-88", "SC-88 Pro")),
+    "8820": ("Emu-SC8820", "64 voices", 4, ("SC-55", "SC-88", "SC-88 Pro", "SC-8820")),
+    "8850": ("Emu-SC8850", "128 voices", 2, ("SC-55", "SC-88", "SC-88 Pro", "SC-8850")),
+}
+
+
+def plugin_ini(key, file, windows=True):
+    """Text of the settings file of a single-model plug-in (key and file name as in MODELS): every value line is a
+    commented-out example with the default value. windows: the plug-in also exists as a VST2 .dll (Windows)."""
+    name, per_unit, units, maps = PLUGIN_INI[key]
+    la = key == "la"
+    lines = [f"; {file}.ini - optional settings of the {name} plug-in",
+             ";",
+             f"; Keep this file next to {file}.clap{f' / {file}.dll' if windows else ''}. It is only read, never written.",
+             "; A state saved by the host (project, preset) wins over this file.",
+             "; All lines below are examples with the default values: remove the ';' in front of a line to use it."]
+    if la:
+        lines += ["; A [section] (mt32_1, mt32_2, cm32l, cm64) applies only to that device, when the plug-in starts with it.",
+                  "",
+                  "; Start device",
+                  "; Options: mt32_1 (MT-32, old board, 1.x), mt32_2 (MT-32, new board, 2.x), cm32l (CM-32L), cm64 (CM-64)",
+                  "; Default: cm64 (without its ROMs: cm32l, then mt32_2, then mt32_1); a device without ROMs is ignored",
+                  ";device = cm64"]
+    lines += ["",
+              "; Maximum number of active units",
+              f"; One unit = {per_unit}",
+              f"; Range: 1-{units} (Default: {1 if la else units})",
+              f";units = {1 if la else units}",
+              "",
+              "; Volume in dB",
+              "; Range: -12 to +12 (Default: 0)",
+              ";gain = 0"]
+    if maps:
+        lines += ["",
+                  "; Tone map (the sound set the parts use)",
+                  "; " + ", ".join(f"{i} = {m}" for i, m in enumerate(maps)) + f" (Default: {len(maps) - 1})",
+                  f";map = {len(maps) - 1}"]
+    if la:
+        lines += ["",
+                  "; Example: settings for one device only",
+                  ";[mt32_1]",
+                  ";units = 2",
+                  ";gain = -1.5"]
+    return "\n".join(lines) + "\n"
+
+
+def ini_text(item, windows=True):
+    """Settings file text of a model list item: the multi plug-in or a single-model plug-in."""
+    return MULTI_INI if item["key"] == "multi" else plugin_ini(item["key"], item["file"], windows)
+
+
+def write_ini(item, paths):
+    """Writes the settings file of a built plug-in (ini_text: examples with the default values, all commented out) next
+    to each of its plug-in files (paths of build_model); a file that already exists is never replaced. Returns the files
+    created."""
+    created, text = [], ini_text(item, any(p.suffix == ".dll" for p in paths))   # Linux / macOS: CLAP only
+    for plugin in paths:
+        ini = plugin.with_suffix(".ini")
+        if not ini.exists():
+            ini.write_text(text, encoding="utf-8", newline="\r\n")
+            created.append(ini)
+    return created
+
+
+def build_multi(item, templates: Path = TEMPLATES, output: Path = OUTPUT):
+    """Builds the multi plug-in from multi_plan() -> paths written, as build_model()."""
+    tpl = templates / f"{MULTI_TEMPLATE}.p256tpl"
+    if not tpl.is_file():
+        raise ValueError(f"template missing ({tpl})")
+    if not item["sets"] and not item["la"]:
+        raise ValueError("no complete ROM set")
+    la_parts = next(m[3] for m in MODELS if m[0] == "la")
+    entries = [(location, la_set_blob(role, item["la"][role])) for location, role in la_parts if role in item["la"]]
+    for location, key, device, images in item["sets"]:
+        blobs = []
+        for loc, path in images:
+            blob = path.read_bytes()
+            if key == "mk2" and loc == 1 and hashlib.sha256(blob).hexdigest() != CTF_SHA:  # rom2: CTF patch
+                blob = apply_ctf(blob)
+                if hashlib.sha256(blob).hexdigest() != CTF_SHA:
+                    raise ValueError("CTF patch did not produce the expected checksum")
+            blobs.append((loc, blob))
+        entries.append((location, multi_blob(device, blobs)))
+    plugin = fill_template(tpl.read_bytes(), entries, MULTI_TITLE)
+    kind = verify_plugin(plugin)
+    paths = output_paths(kind, MULTI_TEMPLATE, output)
+    if kind.startswith("macos"):
+        write_bundle(macho_resign(plugin), paths[0], MULTI_TEMPLATE, MULTI_TITLE)
+    else:
+        write_pair(plugin, paths)
+    return paths
+
+
 def plan(found):
     """Per model: what was found. List of dicts (key, file, title, parts, have, missing, ctf)."""
     result = []
@@ -626,9 +860,7 @@ def plan(found):
             continue
         roles = [r for _, r in parts]
         have = {r: found.get((key, r)) for r in roles}
-        # SC-8850: the wave ROM as one 32 MiB file, or as its two 16 MiB chips (wave 0 = the SC-8820's wave 0 file)
-        if key == "8850" and have["wave"] is None and ("8850", "wave1") in found and ("8820", "wave0") in found:
-            have["wave"] = Joined([found[("8820", "wave0")], found[("8850", "wave1")]])
+        join_8850_wave(key, have, found)
         ctf = False
         if key == "mk2" and have["rom2"] is None and (key, "rom2_orig") in found:
             have["rom2"] = found[(key, "rom2_orig")]
@@ -642,6 +874,8 @@ def build_model(item, templates: Path = TEMPLATES, output: Path = OUTPUT):
     """Builds one complete model -> paths written: (clap, vst2) for Windows, (clap,) for Linux and macOS (a bundle
     folder). Raises ValueError on failure."""
     key, tpl_name, title, parts = item["key"], item["file"], item["title"], item["parts"]
+    if key == "multi":
+        return build_multi(item["multi"], templates, output)
     tpl = templates / f"{tpl_name}.p256tpl"
     if not tpl.is_file():
         raise ValueError(f"template missing ({tpl})")
@@ -694,7 +928,8 @@ def main() -> int:
               "      the original file cannot be patched for this purpose). The build is created from 'templates'.\n")
     built = 0
     notes = []
-    items = plan(scan_roms(notes=notes))
+    found = scan_roms(notes=notes)
+    items = plan(found)
     for line in note_lines(items, notes):
         print(line)
     for item in items:
@@ -715,6 +950,22 @@ def main() -> int:
         for _, role in item["parts"]:
             print(f"       {role:8} <- {item['have'][role].relative_to(HERE)}")
         built += 1
+    multi = plan_multi(found, templates)  # development template (issue #142)
+    if multi:
+        if multi["missing"]:
+            print(f"[--] {MULTI_TITLE}: no ROMs found")
+        else:
+            try:
+                paths = build_model(multi, templates)
+                ctf_note = " (CTF patch will be applied)" if multi["ctf"] else ""
+                print(f"[ok] {MULTI_TITLE}{ctf_note}: {', '.join(p.relative_to(HERE).as_posix() for p in paths)}")
+                for name, path in multi["multi"]["models"]:
+                    print(f"       {name:12} <- {path.relative_to(HERE)}")
+                if multi["multi"]["missing"]:
+                    print(f"       without: {', '.join(multi['multi']['missing'])}")
+                built += 1
+            except Exception as e:
+                print(f"[!!] {MULTI_TITLE}: {e if isinstance(e, (ValueError, OSError)) else f'{type(e).__name__}: {e}'}")
     print(f"\n{built} plugin(s) created." if built else "\nNo plugin created.")
     return 0 if built else 2
 
