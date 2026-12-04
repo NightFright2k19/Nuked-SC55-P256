@@ -26,6 +26,9 @@ The plug-ins are made from your own ROM files with the **patcher**; no compiler 
 1. Download the **patcher** for your system from the [Releases](https://github.com/NightFright2k19/Nuked-SC55-P256/releases) page (Windows, Linux, macOS Apple Silicon or macOS Intel). The newest Autobuild is at the top and marked **Latest**.
 2. Put it in a folder together with your ROM files (subfolders are searched, file names do not matter; the files needed per model are listed in [Supported models and ROM sets](docs/roms.md)).
 3. Start it, check the list of found models and click **Patch**.
+
+<p align="center"><img width="594" alt="The patcher with all models found" src="docs/images/patcher.png" /></p>
+
 4. Copy the results from `Plugins/CLAP/*.clap` and/or `Plugins/VST2/*.dll` (Windows; the Linux and macOS patchers create only `Plugins/CLAP/*.clap`) to your plug-in folders (see [Using the plug-ins](#using-the-plug-ins)).
 
 > [!IMPORTANT]
@@ -33,7 +36,7 @@ The plug-ins are made from your own ROM files with the **patcher**; no compiler 
 >
 > **macOS:** the macOS patcher creates **native CLAP plug-in bundles** for its architecture (Apple Silicon or Intel; macOS 11 or newer, no VST2). They have the **same editor panel and SETUP menu** as on Windows (the menu is a native macOS menu); playback on a real Mac is not confirmed yet ([#112](https://github.com/NightFright2k19/Nuked-SC55-P256/issues/112)). Install them into `~/Library/Audio/Plug-Ins/CLAP/`.
 
-Everything for which a complete ROM set is found is built (MT-32 / CM-32L / CM-64, SC-55 v1.21, SC-55mk2 v1.01, SC-88, SC-88 Pro, SC-8820, SC-8850). The patcher is not signed, so Windows SmartScreen and macOS Gatekeeper warn on the first start; see [Patcher and builder](docs/patcher.md) for how to start it anyway, for its self-update and for the command line options.
+Everything for which a complete ROM set is found is built (MT-32 / CM-32L / CM-64, SC-55 v1.21, SC-55mk2 v1.01, SC-88, SC-88 Pro, SC-8820, SC-8850, and the multi plug-in Emu-SC Multi, which holds all of them in one file). The patcher is not signed, so Windows SmartScreen and macOS Gatekeeper warn on the first start; see [Patcher and builder](docs/patcher.md) for how to start it anyway, for its self-update and for the command line options.
 
 > [!NOTE]
 > An original `Nuked-SC55.clap` is **not** needed. The P256 features are separate code and cannot be patched into the original binary. If you prefer to build everything yourself, see [Building from source](docs/building.md).
@@ -51,6 +54,9 @@ Everything for which a complete ROM set is found is built (MT-32 / CM-32L / CM-6
 | Emu-SC88 Pro | `Emu-SC88_Pro` |
 | Emu-SC8820 (with SC-D70 interface) | `Emu-SC8820` |
 | Emu-SC8850 | `Emu-SC8850` |
+| Emu-SC Multi (all models in one plug-in) | `Emu-SC_Multi` |
+
+**Emu-SC Multi** ([#142](https://github.com/NightFright2k19/Nuked-SC55-P256/issues/142)) is one plug-in that switches between MT-32 (1.x or 2.x, whichever set is found), CM-32L / CM-64, SC-55 (v1.21, the SC-55mk2 only if that is the only set), SC-88 (Pro) and SC-8820 / SC-8850 while it runs: with the **Model** list at the top of the SETUP menu or by clicking the logo on the panel. It holds the ROMs of every model it was patched with, but only the running model uses memory. The SC-55 runs on the 88emu core in it, not on the Nuked core. For hosts and games without a window, an optional `Emu-SC_Multi.ini` next to the plug-in selects the start model. Details: [Models](docs/models.md#multi-plug-in-emu-sc-multi), [Plug-in reference](docs/plugins.md).
 
 CLAP and VST2 are the **same file** with two entry points (Windows). On Linux there is a native CLAP plug-in with the same editor; on macOS a native CLAP bundle with the same editor. Plug-in IDs, voice counts and the plug-in state are listed in the [plug-in reference](docs/plugins.md).
 
@@ -66,6 +72,7 @@ Every plug-in has an editor panel (918 x 280 px) in the style of its hardware mo
 - **Send Reset:** sends an MT-32, GM, GS (or GM2) reset to the module. On the SC-8820, **XG** turns on an [XG mode](docs/models.md#xg-mode-sc-8820) that translates Yamaha XG files; on the SC-88 Pro it sends the XG System On, which switches the firmware to its own [XG fallback mode](docs/models.md#xg-fallback-mode-sc-88-pro).
 - **All notes off:** stops all sounding notes.
 - **Tone map** (SC-88, SC-88 Pro, SC-8820, SC-8850): chooses the instrument map for all parts. **System Mode** (SC-88, SC-88 Pro): Mode 1 or Mode 2.
+- **Model** (Emu-SC Multi): switches the model of the multi plug-in; the settings of each model are kept.
 - **Device** (MT-32 / CM-32L / CM-64): switches between MT-32 (old), MT-32 (new), CM-32L and CM-64 (the default, when the CM-32L and CM-32P ROMs are there).
 - **Prevw Note** and **Interface Style:** note of the PREVIEW button (SC-88 Pro, SC-8820, SC-8850); panel style SC-8820 or SC-D70 (SC-8820).
 

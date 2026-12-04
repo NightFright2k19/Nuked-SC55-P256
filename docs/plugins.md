@@ -13,6 +13,7 @@ Plug-in names and IDs, the plug-in state and the configuration options. Part of 
 | Emu-SC88 Pro | `Emu-SC88_Pro` | 88emu | `net.nuked_sc55_poly_clap.sc88pro` | `S8PP` (0x53385050) | 256 |
 | Emu-SC8820 | `Emu-SC8820` | 88emu | `net.nuked_sc55_poly_clap.sc8820` | `S820` (0x53383230) | 256 |
 | Emu-SC8850 | `Emu-SC8850` | 88emu | `net.nuked_sc55_poly_clap.sc8850` | `S885` (0x53383835) | 256 |
+| Emu-SC Multi | `Emu-SC_Multi` | 88emu | `net.nuked_sc55_poly_clap.multi` | `SMLT` (0x534D4C54) | 64 (MT-32 / CM-32L) / 256 (others), see [Models](models.md#multi-plug-in-emu-sc-multi) |
 
 - The file names contain no spaces or dots (some hosts and drivers dislike them); the display names in the host stay "Nuked-SC55 v1.21", "Nuked-SC55 MkII" and "Emu-SC88 Pro". The SC-55 models keep the name "Nuked" (Nuked core); all models on the 88emu core are named "Emu" (since issue #79; before: "Nuked-SC88" etc., same plug-in IDs).
 - Both formats are the **same file** with two entry points (`clap_entry` and `VSTPluginMain`). The builder writes it twice, once as `.clap` and once as `.dll`.
@@ -60,7 +61,7 @@ All of these are optional.
 | `NUKED_SC55_NO_BGBOOT=1` | test switch (88emu models): all units boot inside the activation, also on machines with fewer cores than units (the default there is the background boot) |
 | `NUKED_SC55_NO_DISPPACE=1` | test switch: display SysEx to all units, unpaced (old behaviour) |
 
-### Configuration file of the plug-ins (issues #142 and #155, development branch)
+### Configuration file of the plug-ins (issues #142 and #155)
 
 Every plug-in reads an optional text file next to the plug-in file: the plug-in file's name with `.ini` (`Nuked-SC55_v121.ini`, `Emu-SC88_Pro.ini`, `Emu-MT32.ini`, `Emu-SC_Multi.ini`, ...; a renamed copy reads its own file). It is only read, never written, and meant for hosts and drivers without a plug-in window (games with CLAP / VST2 MIDI drivers such as Woof! or DOSBox Staging setups): it sets the start values of the plug-in. Without the file nothing changes. The patcher can write a template of the file for each plug-in it builds (all lines commented out, with the defaults and the ranges of that plug-in), see [The patcher](patcher.md#the-patcher). On macOS the file sits next to the `.clap` bundle (`Emu-SC88.clap` -> `Emu-SC88.ini`); the templates written on Linux and macOS name only the `.clap` file.
 

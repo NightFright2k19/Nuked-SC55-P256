@@ -1,6 +1,6 @@
 # Models and engines
 
-Details of the MT-32 / CM-32L, SC-55 on 88emu (development variant), SC-88, SC-88 Pro, SC-8820 and SC-8850 engines and their panels, of the run-time model choice of the 88emu builds and of the multi plug-in. Part of the [documentation index](../README.md#documentation).
+Details of the MT-32 / CM-32L, SC-55 on 88emu, SC-88, SC-88 Pro, SC-8820 and SC-8850 engines and their panels, of the run-time model choice of the 88emu builds and of the multi plug-in. Part of the [documentation index](../README.md#documentation).
 
 ## MT-32 / CM-32L / CM-64 engine (88emu)
 
@@ -28,9 +28,9 @@ The MT-32 plug-in uses the 88emu LA board (the 8095 / 8098 CPU with the original
 
 ---
 
-## SC-55 engine (88emu, development variant)
+## SC-55 engine (88emu, used by the multi plug-in)
 
-Groundwork for the multi plug-in "Emu-SC Multi" (issue #142, branch `dev/multi-plugin`): the SC-55 runs on the 88emu SC-55 board (H8/532 CPU with the original firmware, GP sound chip) instead of the Nuked core. Compile-time `NUKED_SC55_DEVICE_55E` on top of `NUKED_SC55_ENGINE_88PRO`, model index 11, CLAP ID `net.nuked_sc55_poly_clap.sc55_88emu`. It is not shipped as a template of its own; it becomes the SC-55 model of the multi plug-in.
+The SC-55 of the multi plug-in "Emu-SC Multi" (issue #142): the SC-55 runs on the 88emu SC-55 board (H8/532 CPU with the original firmware, GP sound chip) instead of the Nuked core. Compile-time `NUKED_SC55_DEVICE_55E` on top of `NUKED_SC55_ENGINE_88PRO`, model index 11, CLAP ID `net.nuked_sc55_poly_clap.sc55_88emu`. It is not shipped as a template of its own; it becomes the SC-55 model of the multi plug-in.
 
 - **Devices:** SC-55 v1.21 (24 partials per unit); the SC-55mk2 v1.01 (28 partials) only when no v1.21 set is present. Embedded ROMs use slots 0-4 (CPU internal ROM, program ROM, wave ROMs 1-3; a 512 KB program ROM means mk2). External ROMs are searched in the ROM folder and its subfolders `SC-55-v1.21` and `SC-55mk2-v1.01`.
 - **Units, panel, SETUP:** as the Nuked SC-55 plug-ins (sleeping units, wake-up replay, the SC-55 panel with ALL / MUTE / part / LEVEL / PAN / REVERB / CHORUS / KEY SHIFT / MIDI CH, the receive switches and mutes in the firmware's work RAM, GAIN -12 ... +12 dB). One MIDI port; no tone map (the SC-55 has none).
@@ -54,7 +54,7 @@ Phase 2 of issue #142. In an 88emu build (`NUKED_SC55_ENGINE_88PRO`) the code of
 
 ## Multi plug-in "Emu-SC Multi"
 
-Phase 3 of issue #142 (branch `dev/multi-plugin`, not released yet). One plug-in, `NUKED_SC55_MULTI`, CLAP ID `net.nuked_sc55_poly_clap.multi`, name "Emu-SC Multi", VST2 ID `SMLT` (0x534D4C54), file `Emu-SC_Multi`. It holds the MT-32 / CM-32L, SC-55, SC-88 (Pro) and SC-8820 / SC-8850 and switches between them at run time.
+Issue #142 (merged to `main` with release r103, after the phases on `dev/multi-plugin`). One plug-in, `NUKED_SC55_MULTI`, CLAP ID `net.nuked_sc55_poly_clap.multi`, name "Emu-SC Multi", VST2 ID `SMLT` (0x534D4C54), file `Emu-SC_Multi`. It holds the MT-32 / CM-32L, SC-55, SC-88 (Pro) and SC-8820 / SC-8850 and switches between them at run time.
 
 - **Model entries** (`NukedSc55::Entry`, lowest first): MT-32 (1.x), MT-32 (2.x), CM-32L, SC-55, SC-88, SC-88XX. Each family entry runs one device: SC-55 v1.21 (the SC-55mkII only when its set is the only one), SC-88 Pro before SC-88, SC-8850 before SC-8820, CM-64 before CM-32L (the CM-32L entry runs the CM-64 and is named "CM-64" when the CM-32P set is there too, issue #150: `entry_cm64`; the CM-64 has 64 voices per unit, panel and SETUP as in the standalone plug-in; the state key and INI section stay `cm32l`). `ScanEntries()` finds which entries have ROMs; the plug-in starts on the highest one. `EntryAvailable`, `EntryName`, `EntryVersion`, `ActiveEntry` and `RequestEntry` are the interface for the editor.
 - **Switch:** `RequestEntry()` (or a loaded state) sets the wanted entry; the next `Process()` call runs `SwitchEntry()` on the audio thread: the settings of the running model are kept, the units are stopped and freed (`StopUnits()`), `SetEntry()` sets model, device and the device's defaults, `InitModel()` (the model part of `Init()`) and `Activate()` with the last sample rate boot the new model, and its own saved settings are applied. What the host sent before is gone, as when a module is swapped. A model whose units cannot be created leaves the plug-in on the previous one. A state loaded before activation switches inside `Activate()`, so the units boot once.
