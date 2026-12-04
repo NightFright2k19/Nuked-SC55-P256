@@ -151,7 +151,7 @@ jobs:
           body: |
             **Development build** of the multi plug-in **Emu-SC Multi** (issue #142), from the branch `dev/multi-plugin` at commit `${{ github.sha }}`. Windows only. Not an Autobuild: it is not offered as an update, and it can change or break at any time.
 
-            The **Nuked SC-55 P256 Patcher** in this build creates the usual plug-ins and, from your own ROM files, **Emu-SC Multi** (`Emu-SC_Multi.clap` / `Emu-SC_Multi.dll`): MT-32 (1.x), MT-32 (2.x), CM-32L, SC-55, SC-88 (Pro) and SC-8820 / SC-8850 in one plug-in. The model is chosen in SETUP (**Model**) or by a click on the logo of the panel; models without ROMs are left out.
+            The **Nuked SC-55 P256 Patcher** in this build creates the usual plug-ins and, from your own ROM files, **Emu-SC Multi** (`Emu-SC_Multi.clap` / `Emu-SC_Multi.dll`): MT-32 (1.x), MT-32 (2.x), CM-32L, SC-55, SC-88 (Pro) and SC-8820 / SC-8850 in one plug-in. The model is chosen in SETUP (**Model**) or by a click on the logo of the panel; models without ROMs are left out, and of the two MT-32 versions only one is embedded (1.x, else 2.x).
 
             - Put the patcher in a folder together with your ROM files (subfolders are fine), start it, check the list, click **Patch**. The plug-ins end up in `Plugins/CLAP` and `Plugins/VST2` next to the patcher.
             - The file is not signed: Windows SmartScreen warns on the first start (see docs/patcher.md, "The patcher").

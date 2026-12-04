@@ -619,7 +619,8 @@ def write_pair(plugin: bytes, targets):
 
 # Multi plug-in "Emu-SC Multi" (issue #142, development branch): one template, the MT-32 / CM-32L sets at locations
 # 0..2 (la_blob) and one set per 88emu model family in a container (multi_blob) at a location of its own. Each family
-# embeds only its preferred set (SC-55 v1.21 before the mkII, SC-88 Pro before the SC-88, SC-8850 before the SC-8820).
+# embeds only its preferred set (SC-55 v1.21 before the mkII, SC-88 Pro before the SC-88, SC-8850 before the SC-8820,
+# MT-32 1.x before 2.x; the CM-32L is independent).
 # Built only when the template is there (it is not part of a release yet): plan_multi() gives the model list item of
 # the patcher, build_model() builds it.
 MULTI_TEMPLATE, MULTI_TITLE = "Emu-SC_Multi", "Emu-SC Multi"
@@ -675,6 +676,9 @@ def multi_plan(found):
         else:
             missing.append("/".join(MULTI_NAMES[k] for k, _, _ in candidates))
     la, _ = la_sets(found)
+    # one MT-32 entry only: the 1.x (old board) set wins, the 2.x (new board) set is the fallback (like SC-55 v1.21)
+    if "MT-32 old" in la:
+        la.pop("MT-32 new", None)
     # the CM-64 (CM-32L + CM-32P) takes the CM-32L's place in the list, like SC-88 Pro before SC-88
     models = [(MULTI_CM64 if r == "CM-32L" and "CM-64" in la else MULTI_LA_NAMES[r], la[r][1][0])
               for _, r in next(m[3] for m in MODELS if m[0] == "la") if r in la and r != "CM-64"]
