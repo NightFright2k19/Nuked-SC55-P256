@@ -1,0 +1,121 @@
+name: Windows and Linux templates
+
+# Builds the ROM-free Windows templates (MinGW) and Linux x64 CLAP templates on an Ubuntu runner
+# (tools/build_templates_native.sh), checks that each template is accepted by the builder when it is filled (with random
+# data instead of ROMs; the Linux templates are also loaded and created through the CLAP entry) and uploads them as
+# artifacts. The commit job then commits them to templates/ and templates/linux-x64/ of the branch. There are no ROMs in
+# this workflow.
+
+# Called by the Autobuild (build.yml, bundle: true): the templates are built on the runners of that run and the Windows
+# and Linux patchers bundle them from the artifacts (no commit), like the macOS templates (macos-templates.yml); a manual
+# run (workflow_dispatch) commits them to the templates folders of the branch.
+
+on:
+  workflow_call:
+    inputs:
+      bundle:
+        description: 'Called by the Autobuild: only build and check, the caller bundles the artifacts'
+        type: boolean
+        default: false
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-templates-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  templates:
+    name: Templates Windows + Linux
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Install tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq mingw-w64 cmake g++ libx11-dev libcairo2 fonts-dejavu-extra
+          python -m pip install --upgrade pip pillow cairosvg
+
+      - name: Cache Gearmulator build
+        uses: actions/cache@v5
+        with:
+          path: build-native/gearmulator
+          key: gm-native-${{ hashFiles('src/tools/build_88emu.sh', 'src/third_party/88emu/*.patch') }}
+
+      - name: Build templates
+        run: bash tools/build_templates_native.sh
+
+      - name: Check that the templates are accepted
+        run: |
+          set -euo pipefail
+          g++ -O2 -std=c++17 -I src/include tools/test/clapcheck.cpp -ldl -o clapcheck
+          mkdir -p check
+          for t in templates/*.p256tpl templates/linux-x64/*.p256tpl; do
+            n=$(basename "$t" .p256tpl)
+            case "$t" in templates/linux-x64/*) k=linux; n=linux-$n ;; *) k=windows ;; esac
+            # filled with 1 MB of random data instead of ROMs (the check only loads and creates the plug-ins)
+            python - "$t" "check/$n" << 'PY'
+          import os, sys
+          sys.path.insert(0, ".")
+          import p256_builder as b
+          data = b.fill_template(open(sys.argv[1], "rb").read(), [(0, os.urandom(1 << 20))], "check")
+          print(sys.argv[2], b.verify_plugin(data))
+          open(sys.argv[2], "wb").write(data)
+          PY
+            file "check/$n"
+            if [ "$k" = linux ]; then ./clapcheck "check/$n" --load; fi
+          done
+
+      - name: Upload Windows templates
+        uses: actions/upload-artifact@v6
+        with:
+          name: templates-windows
+          path: templates/*.p256tpl
+          if-no-files-found: error
+
+      - name: Upload Linux templates
+        uses: actions/upload-artifact@v6
+        with:
+          name: templates-linux
+          path: templates/linux-x64/*.p256tpl
+          if-no-files-found: error
+
+  commit:
+    name: Commit templates
+    needs: templates
+    if: ${{ !inputs.bundle }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Download templates
+        uses: actions/download-artifact@v7
+        with:
+          pattern: 'templates-*'
+
+      - name: Commit changed templates
+        run: |
+          set -euo pipefail
+          rm -f templates/*.p256tpl templates/linux-x64/*.p256tpl
+          cp templates-windows/*.p256tpl templates/
+          cp templates-linux/*.p256tpl templates/linux-x64/
+          git add templates/*.p256tpl templates/linux-x64/*.p256tpl
+          if git diff --cached --quiet; then echo "templates unchanged"; exit 0; fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "Windows and Linux templates from the Ubuntu runner (run ${{ github.run_id }})"
+          git push origin HEAD:${{ github.ref_name }}
