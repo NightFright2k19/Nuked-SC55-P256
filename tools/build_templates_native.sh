@@ -5,7 +5,7 @@
 # (.github/workflows/native-templates.yml); needs mingw-w64, cmake, g++, libx11-dev, fonts-dejavu-extra, git, curl,
 # python3 with Pillow and cairosvg.
 # Work folder: $WORK (default build-native/ in the repository; Gearmulator, speexdsp and the objects of each target).
-# Takes about 35 min without the cached Gearmulator libraries (about 20 min for the libraries, 8 min per target).
+# Takes about 10 min on a GitHub runner (4 cores) without a cached Gearmulator build.
 set -euo pipefail
 R=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 S=$R/src
