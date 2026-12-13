@@ -10,7 +10,7 @@ Apply them proactively, without needing to be reminded.
   all technical details live in the topic files under `docs/` (index at the end of the README). Put
   technical changes in the matching `docs/*.md` file, and touch the README only when essential user
   information changes. The version history is `docs/changelog.md`: every change that triggers an Autobuild
-  adds an entry at the top (`## r<N>: <title>`, N = newest release number + 1); the release workflow uses its title
+  adds an entry at the top (`## r<N>: <title>`, N = the newest changelog number + 1; the Autobuild takes the release number from the top entry); the release workflow uses its title
   for the release name. Also check the fixed text of the Autobuild Release Notes, the `body` of the "Create GitHub
   release" step in `.github/workflows/build.yml`.
 - `selfupdate.py` is the patcher's self-update (issue #89, standard library only): it finds the newest

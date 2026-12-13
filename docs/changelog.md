@@ -2,7 +2,15 @@
 
 What changed in each [Autobuild](https://github.com/NightFright2k19/Nuked-SC55-P256/releases), newest first. Part of the [documentation index](../README.md#documentation). Each entry has the title of its release; the numbers in brackets are issues and pull requests.
 
-**Maintaining it:** every change that triggers an Autobuild adds an entry at the top of this file in the same PR, headed `## r<N>: <title>` with `N` the number of the next Autobuild (newest release number + 1). The release workflow takes the title of the top entry for the release name (`Autobuild r<N>: <title>`) if its number matches. Releases r23 to r44 were created afterwards from the history, and r1 to r22 do not exist (the project started on 2026-10-08 with plug-in templates, before the patcher).
+**Maintaining it:** every change that triggers an Autobuild adds an entry at the top of this file in the same PR, headed `## r<N>: <title>` with `N` the newest number in this file + 1. **The Autobuild takes its release number from the top entry** (tag `autobuild-r<N>`, title `Autobuild r<N>: <title>`); without a new top entry (its number is not above the newest tag) the release is the newest tag + 1 and has no title. Releases r23 to r44 were created afterwards from the history, and r1 to r22 do not exist (the project started on 2026-10-08 with plug-in templates, before the patcher).
+
+**Numbers before r108 do not match the release tags** (the numbers were guessed when the entries were written; merges that were built once shifted them, and the dev builds of Emu-SC Multi were counted): up to r97 they agree. After that the tags contain: r98 = entries r98 to r100, r99 = r101, r100 = r102, r101 = r103 (Emu-SC Multi on `main`), r102 = the CI fix #180 (no entry), r103 = r104 and r105, r104 = r106, r105 = r107. Entry r108 and later ones are released under their own number.
+
+## r109: The Autobuild takes its release number from the changelog
+
+- **Why the numbers differed:** the workflow numbered the release as the newest tag + 1, while the changelog entries were numbered by hand beforehand. Merging several PRs shortly after each other builds only once or builds a change without an entry (the CI fix #180), and the numbers of the dev builds of Emu-SC Multi had been counted in the changelog; so the changelog ran 2 ahead of the tags (r103 in the changelog was release r101) and the release title lacked the changelog title ("Autobuild r105" instead of "Autobuild r105: ...").
+- **Now the changelog decides:** the release number is the number of the top entry (if it is above the newest tag), and the title is the entry of that number. Without a new entry the release is the newest tag + 1 as before (warning in the log). The tag contract with `selfupdate.py` is unchanged (`autobuild-r<N>`, the patcher takes the newest from `releases/latest`); numbers may now skip.
+- Checked: the new script logic with the current tags (newest r105, top entry r109 -> r109; top entry r105 -> r106 with a warning). Not tested: a run of the workflow (this change's own Autobuild).
 
 ## r108: Emu-SC Multi keeps the instrument assignment when the model is switched
 
