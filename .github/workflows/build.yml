@@ -58,6 +58,10 @@ jobs:
         uses: actions/github-script@v8
         with:
           script: |
+            // The release number is the number of the top entry of docs/changelog.md ("## r<N>: <title>"), which the
+            // PR that changes the plug-ins has written there. Numbers guessed by hand drifted from the release tags
+            // (several merges build once, CI-only changes have no entry), so the changelog now decides. Without a
+            // new entry (its number is not above the newest tag) the release is the newest tag + 1.
             const releases = await github.paginate(github.rest.repos.listReleases,
               { owner: context.repo.owner, repo: context.repo.repo, per_page: 100 });
             let max = 0;
@@ -65,9 +69,15 @@ jobs:
               const m = r.tag_name.match(/^autobuild-r(\d+)$/);
               if (m) max = Math.max(max, parseInt(m[1], 10));
             }
-            core.setOutput('revision', max + 1);
-            core.setOutput('tag', `autobuild-r${max + 1}`);
-            console.log(`Next autobuild: r${max + 1}`);
+            const text = require('fs').readFileSync('docs/changelog.md', 'utf8');
+            const top = text.match(/^## r(\d+):/m);
+            const entry = top ? parseInt(top[1], 10) : 0;
+            let next = max + 1;
+            if (entry > max) next = entry;
+            else core.warning(`docs/changelog.md: top entry r${entry} is not above the newest release r${max}; using r${next}`);
+            core.setOutput('revision', next);
+            core.setOutput('tag', `autobuild-r${next}`);
+            console.log(`Next autobuild: r${next} (newest tag r${max}, changelog top r${entry})`);
 
   macos-templates:
     name: macOS templates
@@ -206,8 +216,8 @@ jobs:
         run: |
           set -euo pipefail
           name="Autobuild r${REVISION}"
-          # The top entry of docs/changelog.md is "## r<N>: <title> (<date>)"; it names this release if N matches.
-          top=$(grep -m1 '^## r[0-9]' docs/changelog.md || true)
+          # The entry "## r<N>: <title> (<date>)" of docs/changelog.md with this release's number names it.
+          top=$(grep -m1 "^## r${REVISION}:" docs/changelog.md || true)
           if [[ "$top" =~ ^##\ r${REVISION}:\ (.*)$ ]]; then
             title="${BASH_REMATCH[1]}"
             title="${title% (*)}"
