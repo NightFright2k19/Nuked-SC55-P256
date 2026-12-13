@@ -1199,9 +1199,13 @@ clap_process_status NukedSc55::Process(const clap_process_t* process)
 		ManageInstances(note_ons);
 	}
 	for (const auto& [event, frame] : block_events) {
+#ifdef NUKED_SC55_MULTI
 		injecting = (event->flags & kCarryFlag) != 0; // MIDI state carried over a model switch: like panel actions
+#endif
 		ProcessEvent(event, frame);
+#ifdef NUKED_SC55_MULTI
 		injecting = false;
+#endif
 	}
 	held_events.erase(held_events.begin(), held_events.begin() + static_cast<std::ptrdiff_t>(released));
 
