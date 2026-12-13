@@ -351,6 +351,9 @@ private:
 	std::atomic<bool> switch_busy{false};
 	std::vector<HeldEvent> switch_events; // audio thread only
 	size_t switch_event_bytes = 0;
+	std::vector<StateLog::Entry> switch_carry; // MIDI state of the old model, written by switch_thread
+	static constexpr uint32_t kCarryFlag = 1u << 20; // private event flag: replayed state, handled like panel input
+	uint64_t QueueCarriedState();
 	void JoinSwitch();                    // waits for switch_thread (not from switch_thread itself)
 	void StashSwitchEvents(const clap_process_t* process);
 #endif
