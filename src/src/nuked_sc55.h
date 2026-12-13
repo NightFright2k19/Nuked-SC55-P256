@@ -197,7 +197,7 @@ private:
 	mutable std::mutex entry_mx;         // entry_state and the switch (audio thread) vs. state save / load (main thread)
 	void ScanEntries();
 	void SetEntry(int entry);            // model, device and its defaults (units stopped)
-	void SwitchEntry();                  // audio thread: entry_request -> entry_active
+	void SwitchEntry();                  // entry_request -> entry_active (Process() runs it on switch_thread, Activate() directly)
 #endif
 	// <plug-in file name>.ini next to the plug-in file (issues #142 and #155, read only, never written): the start values
 	// of the plug-in (units, gain, map where the model has tone maps). A state saved by the host wins: Init() applies the
@@ -344,6 +344,16 @@ private:
 	};
 	std::vector<HeldEvent> held_events;
 	uint64_t hold_until = 0;
+#ifdef NUKED_SC55_MULTI
+	// Model switch off the audio thread: Process() starts switch_thread and answers with silence until it has finished
+	// (the new model boots for up to several seconds); the MIDI of those blocks waits in switch_events.
+	std::thread switch_thread;
+	std::atomic<bool> switch_busy{false};
+	std::vector<HeldEvent> switch_events; // audio thread only
+	size_t switch_event_bytes = 0;
+	void JoinSwitch();                    // waits for switch_thread (not from switch_thread itself)
+	void StashSwitchEvents(const clap_process_t* process);
+#endif
 	// SETUP menu "MT-32": the SysEx messages that follow the GS Reset, sent one after the other
 	struct ScriptStep {
 		uint64_t frame;

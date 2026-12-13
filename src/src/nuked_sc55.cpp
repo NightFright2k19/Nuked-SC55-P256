@@ -636,6 +636,8 @@ void NukedSc55::KeepPowerOnState(const EMU_Options& opts)
 // Gives freed heap memory back to the OS. Stopping the units frees the cores' work memory and ROM copies (tens to
 // hundreds of MB for the 88emu models), but the C library keeps most of it in its arenas (glibc: one per boot thread),
 // so after model switches in the multi plug-in the process stayed 100-200 MB above what the running model needs.
+static thread_local bool tl_switch_worker = false; // true on the multi plug-in's model switch thread
+
 static void TrimHeap()
 {
 #if defined(__GLIBC__)
@@ -673,6 +675,9 @@ void NukedSc55::Shutdown()
 		editor = nullptr;
 	}
 #endif
+#ifdef NUKED_SC55_MULTI
+	JoinSwitch();
+#endif
 	StopUnits();
 	log("Shutdown");
 
@@ -705,6 +710,11 @@ bool NukedSc55::Activate(const double requested_sample_rate,
 	    max_frame_count);
 
 #ifdef NUKED_SC55_MULTI
+	if (!tl_switch_worker) { // (a host call; the switch thread's own Activate() must not wait for itself)
+		JoinSwitch();
+		switch_events.clear(); // MIDI kept for a switch that Activate() has completed is gone with the old units
+		switch_event_bytes = 0;
+	}
 	// A model chosen while the plug-in was inactive (a state loaded before activation): switch first, the new model's
 	// units then boot below (once)
 	if (entry_request.load() != entry_active.load()) {
@@ -979,6 +989,33 @@ bool NukedSc55::Activate(const double requested_sample_rate,
 
 clap_process_status NukedSc55::Process(const clap_process_t* process)
 {
+#ifdef NUKED_SC55_MULTI
+	// Model switch ("Model" list, state or INI): the new model boots on switch_thread, not in the host's audio thread
+	// (up to 5 s for the SC-8850). Until it is there the plug-in is silent and the MIDI of those blocks waits.
+	if (switch_busy.load(std::memory_order_acquire)) {
+		StashSwitchEvents(process);
+		return CLAP_PROCESS_CONTINUE;
+	}
+	if (switch_thread.joinable()) {
+		JoinSwitch();
+		// the units are booted now: the MIDI that came meanwhile is played first (Activate() cleared held_events)
+		for (auto& e : switch_events) {
+			e.frame = 0;
+			held_events.push_back(std::move(e));
+		}
+		switch_events.clear();
+		switch_event_bytes = 0;
+	} else if (entry_request.load() != entry_active.load() && emu_ok && !instances.empty()) {
+		switch_busy.store(true, std::memory_order_release);
+		switch_thread = std::thread([this] {
+			tl_switch_worker = true;
+			SwitchEntry();
+			switch_busy.store(false, std::memory_order_release);
+		});
+		StashSwitchEvents(process);
+		return CLAP_PROCESS_CONTINUE;
+	}
+#endif
 	if (!emu_ok || instances.empty()) {
 		return CLAP_PROCESS_ERROR;
 	}
@@ -986,12 +1023,6 @@ clap_process_status NukedSc55::Process(const clap_process_t* process)
 	assert(process->audio_outputs_count == 1);
 	assert(process->audio_inputs_count == 0);
 
-#ifdef NUKED_SC55_MULTI
-	if (entry_request.load() != entry_active.load()) { // "Model" list, state or INI
-		SwitchEntry();
-		if (!emu_ok || instances.empty()) return CLAP_PROCESS_ERROR;
-	}
-#endif
 #ifdef NUKED_SC55_ENGINE_88PRO
 	if (IsLa() && la_device.load() != la_active.load()) LaSwitchDevice(); // SETUP menu "Device"
 #endif
@@ -4534,6 +4565,42 @@ void NukedSc55::SwitchEntry()
 	}
 	TrimHeap(); // temporary copies of the new model's ROM sets and the old model's leftovers
 	// (the host is told by the editor when the user chose the model: state.mark_dirty is a main-thread call)
+}
+
+void NukedSc55::JoinSwitch()
+{
+	if (tl_switch_worker) return; // the switch thread's own Activate() / StopUnits() must not wait for itself
+	if (switch_thread.joinable()) switch_thread.join();
+}
+
+// Process() while the new model boots: silence for the host, and the block's MIDI is kept (in order, limited: a
+// flood of events or SysEx during a long switch drops the newest ones) to be played when the units are there.
+void NukedSc55::StashSwitchEvents(const clap_process_t* process)
+{
+	constexpr size_t kMaxEvents = 8192, kMaxBytes = 1u << 20;
+	if (process->audio_outputs_count >= 1) {
+		auto& out = process->audio_outputs[0];
+		for (uint32_t ch = 0; ch < out.channel_count; ++ch)
+			if (out.data32 && out.data32[ch]) std::fill_n(out.data32[ch], process->frames_count, 0.0f);
+	}
+	const uint32_t n = process->in_events->size(process->in_events);
+	for (uint32_t i = 0; i < n; ++i) {
+		const auto event = process->in_events->get(process->in_events, i);
+		if (event->space_id != CLAP_CORE_EVENT_SPACE_ID) continue;
+		if (event->type != CLAP_EVENT_MIDI && event->type != CLAP_EVENT_MIDI_SYSEX) continue;
+		if (switch_events.size() >= kMaxEvents) break;
+		HeldEvent h{0, {}, {}, {}};
+		if (event->type == CLAP_EVENT_MIDI_SYSEX) {
+			h.sysex = *reinterpret_cast<const clap_event_midi_sysex_t*>(event);
+			if (switch_event_bytes + h.sysex.size > kMaxBytes) continue;
+			h.bytes.assign(h.sysex.buffer, h.sysex.buffer + h.sysex.size);
+			h.midi.header.type = CLAP_EVENT_MIDI_SYSEX; // marker, as in held_events
+			switch_event_bytes += h.sysex.size;
+		} else {
+			h.midi = *reinterpret_cast<const clap_event_midi_t*>(event);
+		}
+		switch_events.push_back(std::move(h));
+	}
 }
 #endif
 
