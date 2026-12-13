@@ -2,10 +2,11 @@ name: Nuked-SC55 P256 Autobuild
 
 # Releases contain the patcher (patcher.py frozen with PyInstaller, templates inside) for Windows,
 # Linux and macOS (Apple Silicon and Intel). Each patcher carries only the templates of the plug-ins it
-# creates (issue #112): Linux the native Linux x64 CLAP templates (templates/linux-x64), macOS the native
-# CLAP templates of its architecture, built in the same run by macos-templates.yml (job "macos-templates", artifacts
-# templates-macos-arm64 and templates-macos-x64; the copies in templates/macos-* are only the development state),
-# Windows the Windows x64 templates (templates/*.p256tpl). The patcher runs the functions of p256_builder.py,
+# creates (issue #112), all built in the same run: Windows (templates/*.p256tpl) and Linux (the native Linux x64 CLAP
+# templates, templates/linux-x64) by native-templates.yml (job "native-templates", artifacts templates-windows and
+# templates-linux), macOS (the native CLAP templates of its architecture) by macos-templates.yml (job "macos-templates",
+# artifacts templates-macos-arm64 and templates-macos-x64). The copies in templates/ are only the development state.
+# The patcher runs the functions of p256_builder.py,
 # so it always produces the same plugins as the Python script, which stays in the repository
 # for development.
 
@@ -24,6 +25,8 @@ on:
       - 'tools/build_templates_macos.sh'
       - '.github/workflows/build.yml'
       - '.github/workflows/macos-templates.yml'
+      - '.github/workflows/native-templates.yml'
+      - 'tools/build_templates_native.sh'
   workflow_dispatch:
 
 permissions:
@@ -72,9 +75,15 @@ jobs:
     with:
       bundle: true
 
+  native-templates:
+    name: Windows and Linux templates
+    uses: ./.github/workflows/native-templates.yml
+    with:
+      bundle: true
+
   build:
     name: Patcher ${{ matrix.label }}
-    needs: [version, macos-templates]
+    needs: [version, macos-templates, native-templates]
     strategy:
       fail-fast: true
       matrix:
@@ -106,6 +115,13 @@ jobs:
           name: templates-macos-${{ matrix.asset == 'macos-intel' && 'x64' || 'arm64' }}
           path: macos_templates
 
+      - name: Download the Windows or Linux templates built in this run
+        if: runner.os != 'macOS'
+        uses: actions/download-artifact@v7
+        with:
+          name: templates-${{ matrix.asset }}
+          path: native_templates
+
       - name: Build patcher
         env:
           REVISION: r${{ needs.version.outputs.revision }}
@@ -115,9 +131,8 @@ jobs:
           # templates of this patcher, flat in its "templates" folder (see the note at the top)
           rm -rf bundle_templates && mkdir bundle_templates
           case "${{ runner.os }}" in
-            Linux) cp templates/linux-x64/*.p256tpl bundle_templates/ ;;
             macOS) cp macos_templates/*.p256tpl bundle_templates/ ;;
-            *)     cp templates/*.p256tpl bundle_templates/ ;;
+            *)     cp native_templates/*.p256tpl bundle_templates/ ;;
           esac
           ls -la bundle_templates
           ICON=()   # file icon of the executable / app: Windows .ico, macOS .icns (Linux has none; the window icon is set in patcher.py)

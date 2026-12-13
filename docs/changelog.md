@@ -4,6 +4,13 @@ What changed in each [Autobuild](https://github.com/NightFright2k19/Nuked-SC55-P
 
 **Maintaining it:** every change that triggers an Autobuild adds an entry at the top of this file in the same PR, headed `## r<N>: <title>` with `N` the number of the next Autobuild (newest release number + 1). The release workflow takes the title of the top entry for the release name (`Autobuild r<N>: <title>`) if its number matches. Releases r23 to r44 were created afterwards from the history, and r1 to r22 do not exist (the project started on 2026-10-08 with plug-in templates, before the patcher).
 
+## r107: The Autobuild builds the Windows and Linux templates itself
+
+- **The Windows and Linux templates are built in every Autobuild** (`tools/build_templates_native.sh`, `.github/workflows/native-templates.yml`), like the macOS templates, and bundled into the Windows and Linux patchers. Until now they were built by hand and committed with each change, so a change to the plug-in sources reached the Windows and Linux plug-ins only after that manual rebuild (as happened with r104 and r105). The job runs in parallel with the macOS jobs and took about 10 minutes on a cold cache. The templates in `templates/` and `templates/linux-x64/` stay as the development state (a manual run of the workflow updates them).
+- `tools/build_builder.sh` (the workbench variant) builds Emu-SC Multi, too; it was missing there.
+- Checked with a run of the workflow: all 16 templates are accepted by the builder when filled, the Linux ones load through the CLAP entry; the Windows templates have the same sizes as the hand-built ones of r106 (6 bytes differ: PE time stamp and checksum), the Linux ones are identical. Not tested: the Autobuild with the new job in the release run (this entry's own run).
+- Docs: [building](building.md#windows-and-linux-templates-in-the-autobuild).
+
 ## r106: Windows and Linux templates rebuilt (heap trim and model switch thread)
 
 - **All Windows and Linux templates are rebuilt** from the sources of `main` (`fff457b`), so the plug-ins the patcher creates contain the changes of r104 (the heap is trimmed after stopping the units and after a model switch) and r105 (Emu-SC Multi switches the model on its own thread, so the host's audio thread is not blocked). Until now only the macOS templates (built in the Autobuild) had them; the Windows and Linux templates are prebuilt, so the version of the Windows plug-ins (the build date, shown e.g. in the plug-in list of FSMP) was still 2026.11.30 for Emu-SC Multi. It is now 2026.12.13.

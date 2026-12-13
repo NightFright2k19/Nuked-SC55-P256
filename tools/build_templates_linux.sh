@@ -1,4 +1,6 @@
 #!/bin/bash
+# (The Autobuild builds the Windows and Linux templates with tools/build_templates_native.sh, which needs no workbench;
+# this script is the workbench variant.)
 # Builds the ROM-free Linux x64 CLAP templates (issue #112) into out/templates-linux-x64/ of the workbench;
 # copy them to templates/linux-x64/ of the repository. Same sources and ROM areas as the Windows templates of
 # build_builder.sh, but native g++ (NK_TARGET=linux, see winbuild/target.sh): CLAP only, editor on X11.
