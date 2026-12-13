@@ -33,6 +33,8 @@ Tried and rejected: polling the peripherals less often (< 5 %), skipping silent 
 
 Each SC-55 unit held 19.5 MB of arrays (wave ROMs 5 MB + card 2 MB + expansion 8 MB + a 4 MB LCD buffer), of which about 3.5 MB were used. Now the wave ROMs are one `calloc` block shared by all units (untouched pages cost nothing) and the LCD buffer is only created on demand. In the SC-88 Pro, the decoded wave ROM is shared process-wide (cache by FNV hash of the raw data); the rest (about 35 MB per unit) is the internal state of 88emu and JIT code. The SC-8820 and SC-8850 map their wave ROM straight from the embedded image instead of copying it (the SC-8820 used to copy 24 MB per unit, the SC-8850 a shared 32 MB block that was also hashed at every boot), so a unit costs about 13 MB (SC-8820) or 34 MB (SC-8850) in the Linux measurement; the output is bit-identical.
 
+**Emu-SC Multi, model switches (Linux, resident memory):** the switch runs inside `Process()` and blocks the audio thread while the new model boots (Activate: MT-32 0.07 s, CM-64 0.24 s, SC-55 0.5 s, SC-88 Pro 1.2-1.4 s, SC-8850 3.6 s; the first block after a switch takes 0.2-0.5 s, 1-2.6 s and 3.7-4.8 s for the same groups). After stopping the units and after a switch the heap is trimmed (`TrimHeap()`: `malloc_trim(0)` / `HeapCompact`); without it the process kept the freed memory (series SC-88 Pro, SC-8850, SC-88 Pro, SC-8850, CM-64, SC-55: 354 MB at the end, with it 140 MB; peak 432 -> 256 MB). The Windows heap is not measured.
+
 ### Load time (Wine, one core)
 
 | Plug-in | Before | After |
