@@ -713,6 +713,7 @@ bool NukedSc55::Activate(const double requested_sample_rate,
 	if (!tl_switch_worker) { // (a host call; the switch thread's own Activate() must not wait for itself)
 		JoinSwitch();
 		switch_events.clear(); // MIDI kept for a switch that Activate() has completed is gone with the old units
+		switch_carry.clear();
 		switch_event_bytes = 0;
 	}
 	// A model chosen while the plug-in was inactive (a state loaded before activation): switch first, the new model's
@@ -998,9 +999,11 @@ clap_process_status NukedSc55::Process(const clap_process_t* process)
 	}
 	if (switch_thread.joinable()) {
 		JoinSwitch();
-		// the units are booted now: the MIDI that came meanwhile is played first (Activate() cleared held_events)
+		// the units are booted now (Activate() cleared held_events): first the MIDI state of the old model (programs,
+		// volumes, ... as the host sent them; the new model starts from power-on), then the MIDI that came meanwhile
+		const uint64_t carry_end = QueueCarriedState();
 		for (auto& e : switch_events) {
-			e.frame = 0;
+			e.frame = carry_end;
 			held_events.push_back(std::move(e));
 		}
 		switch_events.clear();
@@ -1196,7 +1199,9 @@ clap_process_status NukedSc55::Process(const clap_process_t* process)
 		ManageInstances(note_ons);
 	}
 	for (const auto& [event, frame] : block_events) {
+		injecting = (event->flags & kCarryFlag) != 0; // MIDI state carried over a model switch: like panel actions
 		ProcessEvent(event, frame);
+		injecting = false;
 	}
 	held_events.erase(held_events.begin(), held_events.begin() + static_cast<std::ptrdiff_t>(released));
 
@@ -1640,7 +1645,8 @@ void NukedSc55::ProcessEvent(const clap_event_header_t* event,
 			std::span<const uint8_t> msg{sysex_event->buffer, sysex_event->size};
 			uint8_t port = 0;
 #ifdef NUKED_SC55_ENGINE_88PRO
-			if (sysex_event->port_index >= 1 && sysex_event->port_index < NumPorts())
+			if (injecting) port = static_cast<uint8_t>(sysex_event->port_index % NumPorts());
+			else if (sysex_event->port_index >= 1 && sysex_event->port_index < NumPorts())
 				port = static_cast<uint8_t>(sysex_event->port_index);
 			else port = selected_port;
 #endif
@@ -4547,6 +4553,11 @@ void NukedSc55::SwitchEntry()
 		if (ModelStateString(buf, sizeof(buf)) > 0) entry_state[from] = buf;
 	}
 	entry_keep_saved = false;
+	// The MIDI state the host has sent (the state log of the old model) goes to the new one, which boots from
+	// power-on: without it the parts keep the default sounds until the player sends its setup again. Only on the
+	// switch thread: Process() queues it when the units are there (an Activate() by the host starts over anyway).
+	switch_carry.clear();
+	if (tl_switch_worker && from >= 0 && from != to) state_log.CopySince(0, switch_carry);
 	StopUnits();
 	SetEntry(to);
 	bool ok = InitModel();
@@ -4565,6 +4576,51 @@ void NukedSc55::SwitchEntry()
 	}
 	TrimHeap(); // temporary copies of the new model's ROM sets and the old model's leftovers
 	// (the host is told by the editor when the user chose the model: state.mark_dirty is a main-thread call)
+}
+
+// Plays the state log of the model that was switched away from into the new one: the entries are the last
+// Program/Bank/CC/RPN/Pitch values per channel and the SysEx settings since the last reset (see StateLog), in the
+// order they were sent. After a reset the firmware needs its settle time. Returns the frame after the last one.
+uint64_t NukedSc55::QueueCarriedState()
+{
+	uint64_t frame = render_frame_count;
+	const auto rate = render_sample_rate_hz > 0.0 ? render_sample_rate_hz : 44100.0;
+	for (const auto& e : switch_carry) {
+		if (e.bytes.empty() || StateLog::IsCm64Marker(e.bytes)) continue; // (a panel function of the SC-88 family)
+		const auto& b = e.bytes;
+		if (b[0] == 0xf0) {
+			HeldEvent h{frame, {}, {}, b};
+			h.midi.header.type       = CLAP_EVENT_MIDI_SYSEX; // marker, as in held_events
+			h.sysex.header.size      = sizeof(h.sysex);
+			h.sysex.header.space_id  = CLAP_CORE_EVENT_SPACE_ID;
+			h.sysex.header.type      = CLAP_EVENT_MIDI_SYSEX;
+			h.sysex.header.flags     = kCarryFlag;
+			h.sysex.port_index       = e.port;
+			h.sysex.size             = static_cast<uint32_t>(b.size());
+			held_events.push_back(std::move(h));
+			if (e.is_reset) {
+				const bool mode_set = b.size() >= 10 && b[1] == 0x41 && b[5] == 0x00 && b[6] == 0x00 && b[7] == 0x7f;
+				frame += static_cast<uint64_t>(rate * (mode_set ? 0.2 : 0.1));
+			}
+			continue;
+		}
+		// one entry holds up to three channel messages (bank select + program, RPN select + data)
+		for (size_t i = 0; i < b.size();) {
+			const size_t n = ((b[i] & 0xf0) == 0xc0 || (b[i] & 0xf0) == 0xd0) ? 2 : 3;
+			if (i + n > b.size()) break;
+			HeldEvent h{frame, {}, {}, {}};
+			h.midi.header.size     = sizeof(h.midi);
+			h.midi.header.space_id = CLAP_CORE_EVENT_SPACE_ID;
+			h.midi.header.type     = CLAP_EVENT_MIDI;
+			h.midi.header.flags    = kCarryFlag;
+			h.midi.port_index      = e.port;
+			for (size_t k = 0; k < n; ++k) h.midi.data[k] = b[i + k];
+			held_events.push_back(std::move(h));
+			i += n;
+		}
+	}
+	switch_carry.clear();
+	return frame;
 }
 
 void NukedSc55::JoinSwitch()
