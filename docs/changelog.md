@@ -6,6 +6,10 @@ What changed in each [Autobuild](https://github.com/NightFright2k19/Nuked-SC55-P
 
 **Numbers before r108 do not match the release tags** (the numbers were guessed when the entries were written; merges that were built once shifted them, and the dev builds of Emu-SC Multi were counted): up to r97 they agree. After that the tags contain: r98 = entries r98 to r100, r99 = r101, r100 = r102, r101 = r103 (Emu-SC Multi on `main`), r102 = the CI fix #180 (no entry), r103 = r104 and r105, r104 = r106, r105 = r107. Entry r108 and later ones are released under their own number.
 
+## r112: Emu-SC Multi: the number of busy units follows the load again after a model switch
+
+- **Bug:** MT-32 / CM-32L / CM-64 run all their units all the time and so turn the dynamic unit management off (`dynamic_instances = false`). That flag lived on in the plug-in object: after a switch from such a model to the SC-55 or an SC-88/8820/8850 all units stayed awake and busy, until the plug-in was loaded again. (Starting on the MT-32 and switching on had the same effect.) `InitModel()`, which every model switch runs, now starts from the defaults (dynamic management on, one unit always awake) before the model and the environment variables apply their own settings. Single-model plug-ins run `InitModel()` once and are not affected; the sound is unchanged. Not tested at run time: the switch sequence SC-8820, MT-32, SC-55 (found by reading the code; the Windows and Linux templates are rebuilt by the Autobuild).
+
 ## r111: The Autobuild release is named only "Autobuild r<N>"
 
 - The release name is plain `Autobuild r<N>`; the summary of a change stays in the title of its entry here. The title step of the workflow and the step added in r110 (which tried to put the title on the release) are removed: the titles had been shortened by hand on GitHub, so they were not needed. The release number still comes from the top entry of this file (r109). Not tested: a run of the workflow (this entry's own Autobuild).
