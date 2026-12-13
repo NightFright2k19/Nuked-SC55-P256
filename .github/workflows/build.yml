@@ -266,6 +266,22 @@ jobs:
             - What changed in each version: [docs/changelog.md](https://github.com/${{ github.repository }}/blob/main/docs/changelog.md) (the patcher links to it: **What's new?**).
             - Once you have a release patcher running, it checks for newer Autobuilds itself and offers to update with one click (**Update**, left of **Show details**). See docs/patcher.md ("The patcher") for details and how to turn the check off.
 
+      - name: Set the release title
+        # The title given to the release action above did not arrive on the release (all releases were named "Autobuild r<N>"),
+        # so it is set explicitly.
+        uses: actions/github-script@v8
+        env:
+          TAG: ${{ needs.version.outputs.tag }}
+          RELEASE_NAME: ${{ steps.title.outputs.name }}
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const rel = await github.rest.repos.getReleaseByTag({ owner, repo, tag: process.env.TAG });
+            if (rel.data.name !== process.env.RELEASE_NAME) {
+              await github.rest.repos.updateRelease({ owner, repo, release_id: rel.data.id, name: process.env.RELEASE_NAME });
+              console.log(`Release title: ${process.env.RELEASE_NAME}`);
+            }
+
       - name: Remove the Pre-release label from older Autobuild releases (left over from earlier workflow versions)
         uses: actions/github-script@v8
         env:

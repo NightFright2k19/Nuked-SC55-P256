@@ -6,6 +6,10 @@ What changed in each [Autobuild](https://github.com/NightFright2k19/Nuked-SC55-P
 
 **Numbers before r108 do not match the release tags** (the numbers were guessed when the entries were written; merges that were built once shifted them, and the dev builds of Emu-SC Multi were counted): up to r97 they agree. After that the tags contain: r98 = entries r98 to r100, r99 = r101, r100 = r102, r101 = r103 (Emu-SC Multi on `main`), r102 = the CI fix #180 (no entry), r103 = r104 and r105, r104 = r106, r105 = r107. Entry r108 and later ones are released under their own number.
 
+## r110: The release title from the changelog reaches the release
+
+- The Autobuild releases r88 to r109 were all named just "Autobuild r<N>": the title taken from the changelog (shown correctly in the log of the "Create GitHub release" step) did not arrive on the release, for a reason not found in the action's log. A new step sets the title through the API after the release exists. Checked: the release r109 (the first one numbered from the changelog by r109) had the right title in the step's input and a bare name on GitHub. Not tested: a run of the new step (this entry's own Autobuild).
+
 ## r109: The Autobuild takes its release number from the changelog
 
 - **Why the numbers differed:** the workflow numbered the release as the newest tag + 1, while the changelog entries were numbered by hand beforehand. Merging several PRs shortly after each other builds only once or builds a change without an entry (the CI fix #180), and the numbers of the dev builds of Emu-SC Multi had been counted in the changelog; so the changelog ran 2 ahead of the tags (r103 in the changelog was release r101) and the release title lacked the changelog title ("Autobuild r105" instead of "Autobuild r105: ...").
