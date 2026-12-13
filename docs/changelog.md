@@ -1,10 +1,14 @@
 # Version history
 
-What changed in each [Autobuild](https://github.com/NightFright2k19/Nuked-SC55-P256/releases), newest first. Part of the [documentation index](../README.md#documentation). Each entry has the title of its release; the numbers in brackets are issues and pull requests.
+What changed in each [Autobuild](https://github.com/NightFright2k19/Nuked-SC55-P256/releases), newest first. Part of the [documentation index](../README.md#documentation). Each entry has a title summarising the change; the numbers in brackets are issues and pull requests.
 
-**Maintaining it:** every change that triggers an Autobuild adds an entry at the top of this file in the same PR, headed `## r<N>: <title>` with `N` the newest number in this file + 1. **The Autobuild takes its release number from the top entry** (tag `autobuild-r<N>`, title `Autobuild r<N>: <title>`); without a new top entry (its number is not above the newest tag) the release is the newest tag + 1 and has no title. Releases r23 to r44 were created afterwards from the history, and r1 to r22 do not exist (the project started on 2026-10-08 with plug-in templates, before the patcher).
+**Maintaining it:** every change that triggers an Autobuild adds an entry at the top of this file in the same PR, headed `## r<N>: <title>` with `N` the newest number in this file + 1. **The Autobuild takes its release number from the top entry** (tag `autobuild-r<N>`, release name `Autobuild r<N>`; the summary lives in this file only); without a new top entry (its number is not above the newest tag) the release is the newest tag + 1. Releases r23 to r44 were created afterwards from the history, and r1 to r22 do not exist (the project started on 2026-10-08 with plug-in templates, before the patcher).
 
 **Numbers before r108 do not match the release tags** (the numbers were guessed when the entries were written; merges that were built once shifted them, and the dev builds of Emu-SC Multi were counted): up to r97 they agree. After that the tags contain: r98 = entries r98 to r100, r99 = r101, r100 = r102, r101 = r103 (Emu-SC Multi on `main`), r102 = the CI fix #180 (no entry), r103 = r104 and r105, r104 = r106, r105 = r107. Entry r108 and later ones are released under their own number.
+
+## r111: The Autobuild release is named only "Autobuild r<N>"
+
+- The release name is plain `Autobuild r<N>`; the summary of a change stays in the title of its entry here. The title step of the workflow and the step added in r110 (which tried to put the title on the release) are removed: the titles had been shortened by hand on GitHub, so they were not needed. The release number still comes from the top entry of this file (r109). Not tested: a run of the workflow (this entry's own Autobuild).
 
 ## r110: The release title from the changelog reaches the release
 
