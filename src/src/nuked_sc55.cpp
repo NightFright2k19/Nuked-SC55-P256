@@ -321,6 +321,10 @@ bool NukedSc55::InitModel()
 	log("Poly: %d voices requested -> %d instances (%d partials)",
 	    target_voices, num_instances, num_instances * partials_per_instance);
 
+	// InitModel() runs again on every model switch: start from the defaults, so that what an earlier model set (MT-32 /
+	// CM-32L switch the dynamic unit management off) does not stay in force for the next one.
+	dynamic_instances = true;
+	min_active        = 1;
 	if (const auto env = get_env_var("NUKED_SC55_POLY_DYNAMIC"); env == "0") {
 		dynamic_instances = false;
 	}
