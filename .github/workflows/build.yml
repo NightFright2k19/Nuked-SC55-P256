@@ -2,11 +2,11 @@ name: Nuked-SC55 P256 Autobuild
 
 # Releases contain the patcher (patcher.py frozen with PyInstaller, templates inside) for Windows,
 # Linux and macOS (Apple Silicon and Intel). Each patcher carries only the templates of the plug-ins it
-# creates (issue #112): Linux the native Linux x64 CLAP templates (templates/linux-x64), macOS the native
-# CLAP templates of its architecture, built in the same run by macos-templates.yml (job "macos-templates", artifacts
-# templates-macos-arm64 and templates-macos-x64; the copies in templates/macos-* are only the development state),
-# Windows the Windows x64 templates (templates/*.p256tpl). The Windows and Linux templates are built in the same run
-# by native-templates.yml (job "native-templates", artifacts templates-windows and templates-linux). The patcher runs the functions of p256_builder.py,
+# creates (issue #112), all built in the same run: Windows (templates/*.p256tpl) and Linux (the native Linux x64 CLAP
+# templates, templates/linux-x64) by native-templates.yml (job "native-templates", artifacts templates-windows and
+# templates-linux), macOS (the native CLAP templates of its architecture) by macos-templates.yml (job "macos-templates",
+# artifacts templates-macos-arm64 and templates-macos-x64). The copies in templates/ are only the development state.
+# The patcher runs the functions of p256_builder.py,
 # so it always produces the same plugins as the Python script, which stays in the repository
 # for development.
 
