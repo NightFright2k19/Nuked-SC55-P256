@@ -9,6 +9,9 @@
 #include <string_view>
 #include <fstream>
 #include <cctype>
+#if defined(__GLIBC__)
+#include <malloc.h>
+#endif
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -630,6 +633,18 @@ void NukedSc55::KeepPowerOnState(const EMU_Options& opts)
 	power_on->CopyStateFrom(*instances[0].emu);
 }
 
+// Gives freed heap memory back to the OS. Stopping the units frees the cores' work memory and ROM copies (tens to
+// hundreds of MB for the 88emu models), but the C library keeps most of it in its arenas (glibc: one per boot thread),
+// so after model switches in the multi plug-in the process stayed 100-200 MB above what the running model needs.
+static void TrimHeap()
+{
+#if defined(__GLIBC__)
+	malloc_trim(0);
+#elif defined(_WIN32)
+	HeapCompact(GetProcessHeap(), 0);
+#endif
+}
+
 void NukedSc55::StopUnits()
 {
 	std::lock_guard units_lock(units_mx);
@@ -647,6 +662,7 @@ void NukedSc55::StopUnits()
 		}
 	}
 #endif
+	TrimHeap();
 }
 
 void NukedSc55::Shutdown()
@@ -4516,6 +4532,7 @@ void NukedSc55::SwitchEntry()
 			if (last_sample_rate > 0.0) Activate(last_sample_rate, 1, last_max_frames);
 		}
 	}
+	TrimHeap(); // temporary copies of the new model's ROM sets and the old model's leftovers
 	// (the host is told by the editor when the user chose the model: state.mark_dirty is a main-thread call)
 }
 #endif
