@@ -56,9 +56,26 @@ jobs:
         with:
           python-version: '3.12'
 
+      # Homebrew has no bottles for Intel macOS any more (support tier 3): `brew install cairo` there builds cairo and
+      # all of its dependencies from source, which ran for over an hour. The Intel job takes cairo from conda-forge
+      # (a binary package) instead; the Apple Silicon job keeps the Homebrew bottle.
+      - name: Install cairo (Intel, conda-forge)
+        if: matrix.arch == 'x64'
+        uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: cairo
+          create-args: cairo
+          init-shell: none
+          cache-environment: true
+
       - name: Install tools
         run: |
-          brew install cairo
+          if [ "${{ matrix.arch }}" = x64 ]; then
+            echo "NK_CAIRO_LIB=$MAMBA_ROOT_PREFIX/envs/cairo/lib" >> "$GITHUB_ENV"
+          else
+            brew install cairo
+            echo "NK_CAIRO_LIB=$(brew --prefix)/lib" >> "$GITHUB_ENV"
+          fi
           python -m pip install --upgrade pip pillow cairosvg
 
       - name: Cache Gearmulator build
@@ -69,7 +86,7 @@ jobs:
 
       - name: Build templates
         run: |
-          export DYLD_FALLBACK_LIBRARY_PATH="$(brew --prefix)/lib"   # cairosvg finds libcairo
+          export DYLD_FALLBACK_LIBRARY_PATH="$NK_CAIRO_LIB"   # cairosvg finds libcairo
           bash tools/build_templates_macos.sh
 
       - name: Check that the templates load

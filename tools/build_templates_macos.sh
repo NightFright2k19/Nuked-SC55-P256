@@ -4,7 +4,7 @@
 # and ROM areas as the Windows and Linux templates (tools/winbuild/build*.sh, NK_TARGET=macos in
 # winbuild/target.sh): Apple clang, CLAP only, editor on Cocoa. Runs on the GitHub Actions macOS runners
 # (.github/workflows/macos-templates.yml); there is no cross-build from Linux.
-# Needs: Xcode command line tools, cmake, python3 with Pillow and cairosvg (cairo from Homebrew), git, curl.
+# Needs: Xcode command line tools, cmake, python3 with Pillow and cairosvg (cairo from Homebrew, on Intel from conda-forge), git, curl.
 # Work folder: $WORK (default build-macos/ in the repository; Gearmulator, speexdsp, fonts and objects).
 # Takes about 15 min (most of it the 88emu library).
 set -euo pipefail
